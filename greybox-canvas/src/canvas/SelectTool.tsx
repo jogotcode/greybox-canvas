@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Rect, Transformer } from 'react-konva'
 import { useAltKey } from '../hooks/useAltKey'
 import { useOnCancel } from '../hooks/useOnCancel'
+import { formatCm } from '../model/format'
 import {
   bakeScale,
   bounds,
@@ -15,7 +16,7 @@ import {
 import { ROTATION_STEP, snapAngle, snapPoint, snapValue } from '../model/snap'
 import type { Shape, Vec2 } from '../model/types'
 import { useLayoutStore } from '../state/layoutStore'
-import { DimensionLabel, formatCm } from './DimensionLabel'
+import { DimensionLabel } from './DimensionLabel'
 import { isToolPress, pointerWorld } from './toolProps'
 import type { ToolProps } from './toolProps'
 

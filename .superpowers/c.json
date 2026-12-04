@@ -1,0 +1,10 @@
+[["import { useEffect, useState } from 'react'\n","import { useState } from 'react'\n"],
+["import { formatCm } from '../canvas/DimensionLabel'\n","import { formatCm } from '../model/format'\n"],
+["/** A number box that applies on Enter or when it loses focus, and reverts on Escape or bad input. */\nfunction NumberField({ label, unit, value, min, onCommit }: NumberFieldProps) {\n  const [text, setText] = useState(formatCm(value))\n  useEffect(() => setText(formatCm(value)), [value])\n","/**\n * A number box that applies on Enter or when it loses focus, and reverts on Escape or bad input.\n * Give it a key that changes with the value so it starts afresh when the shape changes.\n */\nfunction NumberField({ label, unit, value, min, onCommit }: NumberFieldProps) {\n  const [text, setText] = useState(formatCm(value))\n"],
+["  const [name, setName] = useState(shape.name ?? '')\n  useEffect(() => setName(shape.name ?? ''), [shape.id, shape.name])\n","  const [name, setName] = useState(shape.name ?? '')\n"],
+["      <NumberField\n        label=\"Width\"","      <NumberField\n        key={`w${size.width}`}\n        label=\"Width\""],
+["      <NumberField\n        label=\"Depth\"","      <NumberField\n        key={`d${size.height}`}\n        label=\"Depth\""],
+["      <NumberField\n        label=\"Rotation\"","      <NumberField\n        key={`r${shape.rotation}`}\n        label=\"Rotation\""],
+["      <NumberField\n        label=\"Height\"","      <NumberField\n        key={`h${shape.height}`}\n        label=\"Height\""],
+["      <NumberField\n        label=\"Elevation\"","      <NumberField\n        key={`e${shape.elevation}`}\n        label=\"Elevation\""],
+["          <ShapeFields shape={shape} />","          {/* The key resets the fields' typed text when another shape is picked or it is renamed. */}\n          <ShapeFields key={`${shape.id}:${shape.name ?? ''}`} shape={shape} />"]]

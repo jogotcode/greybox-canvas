@@ -1,4 +1,5 @@
 import { Label, Tag, Text } from 'react-konva'
+import { dimensionText } from '../model/format'
 import { bounds, toWorld } from '../model/geometry'
 import type { Shape } from '../model/types'
 
@@ -8,18 +9,6 @@ interface DimensionLabelProps {
   scale: number
   /** Replaces the default "width x depth" text, for example with an angle. */
   text?: string
-}
-
-/** Rounds to whole cm, or one decimal when a size is not a whole number. */
-export function formatCm(value: number): string {
-  const rounded = Math.round(value * 10) / 10
-  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)
-}
-
-/** The shape's own width and depth, measured along its own axes, in cm. */
-export function dimensionText(footprint: Shape['footprint']): string {
-  const b = bounds(footprint)
-  return `${formatCm(b.width)} x ${formatCm(b.height)}`
 }
 
 /** A small tag below a shape showing its size in cm. It sits below so it never covers the rotate handle. */

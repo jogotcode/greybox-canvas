@@ -6,7 +6,9 @@ export function useOnCancel(callback: () => void): void {
   const cancelToken = useLayoutStore((s) => s.cancelToken)
   const seen = useRef(cancelToken)
   const latest = useRef(callback)
-  latest.current = callback
+  useEffect(() => {
+    latest.current = callback
+  })
   useEffect(() => {
     if (cancelToken === seen.current) return
     seen.current = cancelToken

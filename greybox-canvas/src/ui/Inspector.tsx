@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { bounds, resizeFootprint } from '../model/geometry'
 import { COLOR_PALETTE } from '../model/types'
 import type { Shape } from '../model/types'
-import { formatCm } from '../canvas/DimensionLabel'
+import { formatCm } from '../model/format'
 import { useLayoutStore } from '../state/layoutStore'
 import { parseNumber } from './numberField'
 
@@ -15,10 +15,12 @@ interface NumberFieldProps {
   onCommit(value: number): void
 }
 
-/** A number box that applies on Enter or when it loses focus, and reverts on Escape or bad input. */
+/**
+ * A number box that applies on Enter or when it loses focus, and reverts on Escape or bad input.
+ * Give it a key that changes with the value so it starts afresh when the shape changes.
+ */
 function NumberField({ label, unit, value, min, onCommit }: NumberFieldProps) {
   const [text, setText] = useState(formatCm(value))
-  useEffect(() => setText(formatCm(value)), [value])
 
   const commit = () => {
     const parsed = parseNumber(text, min)
@@ -57,7 +59,6 @@ function ShapeFields({ shape }: { shape: Shape }) {
   const patch = (changes: Partial<Shape>) => updateShapes({ [shape.id]: changes })
   const size = bounds(shape.footprint)
   const [name, setName] = useState(shape.name ?? '')
-  useEffect(() => setName(shape.name ?? ''), [shape.id, shape.name])
 
   return (
     <>
@@ -77,6 +78,7 @@ function ShapeFields({ shape }: { shape: Shape }) {
         />
       </label>
       <NumberField
+        key={`w${size.width}`}
         label="Width"
         unit="cm"
         value={size.width}
@@ -84,6 +86,7 @@ function ShapeFields({ shape }: { shape: Shape }) {
         onCommit={(width) => patch({ footprint: resizeFootprint(shape.footprint, width, size.height) })}
       />
       <NumberField
+        key={`d${size.height}`}
         label="Depth"
         unit="cm"
         value={size.height}
@@ -91,12 +94,14 @@ function ShapeFields({ shape }: { shape: Shape }) {
         onCommit={(depth) => patch({ footprint: resizeFootprint(shape.footprint, size.width, depth) })}
       />
       <NumberField
+        key={`r${shape.rotation}`}
         label="Rotation"
         unit="°"
         value={shape.rotation}
         onCommit={(rotation) => patch({ rotation: ((rotation % 360) + 360) % 360 })}
       />
       <NumberField
+        key={`h${shape.height}`}
         label="Height"
         unit="cm"
         value={shape.height}
@@ -104,6 +109,7 @@ function ShapeFields({ shape }: { shape: Shape }) {
         onCommit={(height) => patch({ height })}
       />
       <NumberField
+        key={`e${shape.elevation}`}
         label="Elevation"
         unit="cm"
         value={shape.elevation}
@@ -153,7 +159,8 @@ export function Inspector() {
       {shape ? (
         <>
           <h2>Shape</h2>
-          <ShapeFields shape={shape} />
+          {/* The key resets the fields' typed text when another shape is picked or it is renamed. */}
+          <ShapeFields key={`${shape.id}:${shape.name ?? ''}`} shape={shape} />
         </>
       ) : selection.length > 1 ? (
         <>
