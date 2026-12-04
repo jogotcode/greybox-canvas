@@ -7,3 +7,11 @@ export function newShapeId(): string {
   }
   return id
 }
+
+export function newLabelId(): string {
+  let id = 'l_'
+  for (let i = 0; i < 12; i++) {
+    id += ALPHABET[Math.floor(Math.random() * ALPHABET.length)]
+  }
+  return id
+}
