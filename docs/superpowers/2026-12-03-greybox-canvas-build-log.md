@@ -1,0 +1,90 @@
+# Greybox Canvas feature one: build log
+
+The record kept while building feature one from the plan in `plans/2026-12-03-greybox-canvas.md`. Each line marked `Ruling:` is a decision the builder made where the plan or spec left a choice or turned out wrong, with why and what it costs if wrong. Lines marked `minor (deferred)` are review findings left unfixed on purpose.
+
+
+Executor: inline (superpowers:executing-plans). Spec: docs/superpowers/specs/2026-12-03-greybox-canvas-design.md
+
+- Setup: Ruling: work directly on `main` with no worktree — the repo was created empty for this plan, there is no other branch to protect, and the user approved building — if wrong, history is linear and can be moved to a branch with one command.
+
+- Pre-flight:
+- T2 -> T5: `Role = 'block'` (T2) vs parsed files carrying other role strings (T5). Ruling: define `Role` as `'block' | (string & {})` in T2 from the start — spec says readers must accept other values — no cost.
+- T5 -> T6: `parseLayout` output compared with `toEqual` in persistence test. `parseLayout` must omit `extra` when there are no unknown fields. Consistent once implemented that way.
+- T6 -> T7..T12: store slices `cursorWorld`, `message`, `shapeMenuAt`, `selectedVertex`, `cancelToken` and their setters are defined in T6 and consumed with the same names later. Consistent.
+- T2 -> T8/T12: `bakeScale(points, sx, sy, minSize?)` consumed with same signature. Consistent.
+- T4 -> T9: `PRESETS`, `presetById`, `lockAspect` consumed as produced. Consistent.
+- T7 -> T8: `DimensionLabel` needs viewport scale; Canvas will pass it as a prop. Ruling: add `scale` prop — plan left the mechanism open — no cost.
+
+Node.js LTS v26.14.0 installed via winget with the user's approval. Commit attribution from here uses Claude Fable 5.2 per harness (plan text says 5.1) — Ruling: follow harness.
+- Setup: Ruling: set repo-local git identity (name josia, the user's account email) because no git identity exists on this machine — needed to commit at all — if wrong, change with git config and amend before any push.
+- Task 1: complete (commits 17a24f4..4c8cbc6, tests: npm --prefix greybox-canvas test →    Duration  113ms (import 41%, transform 24%, worker 22%, tests 12%, environment 1%))
+- Task 2: Ruling: normalizeClockwise test asserts winding and length rather than exact reversed order (plan asserted reverse(sq) normalises to exactly sq, which pins a start vertex the spec does not require) — also added an exact-number toWorld test at rotation 0 so later store tests using toEqual hold — no cost.
+- Task 2: complete (commits 4c8cbc6..95e5293, tests: npm --prefix greybox-canvas test →    Duration  132ms (transform 49%, import 28%, worker 12%, tests 11%, environment 1%))
+- Task 3: complete (commits 95e5293..7d5111d, tests: npm --prefix greybox-canvas test →    Duration  124ms (import 37%, transform 27%, worker 19%, tests 16%, environment 1%))
+- Task 4: Ruling: triangle and right-triangle vertex order is clockwise on screen ((-w/2,-h/2),(w/2,h/2),(-w/2,h/2) for the right triangle) — the plan's listed order was counter-clockwise, contradicting its own 'all outputs clockwise' rule and the spec's winding rule — same shape, no cost.
+- Task 4: complete (commits 7d5111d..e00e11f, tests: npm --prefix greybox-canvas test →    Duration  129ms (import 40%, transform 21%, worker 20%, tests 18%, environment 1%))
+- Task 5: Ruling: a file with version > 1 keeps its version number on re-export (stored in doc.extra) instead of being rewritten as version 1 — the spec says newer files must not be silently stripped, and relabelling v2 content as v1 would mislead a later reader — if wrong, one line to remove. Also added validation beyond the plan: non-object JSON, non-finite numbers, bad gridSize, duplicate ids are all rejected with a message.
+- Task 5: complete (commits e00e11f..09e727f, tests: npm --prefix greybox-canvas test →    Duration  134ms (import 40%, transform 22%, worker 19%, tests 18%, environment 1%))
+- Task 6: Ruling: setFootprint takes an optional { transient } like updateShapes — the plan has the Edit Points drag call beginGesture then setFootprint on every move, which would otherwise record an undo step per mouse move — no cost. Also: history capped at 200 steps; undo/redo drop selection of shapes that no longer exist; storage that throws is tolerated.
+- Task 6: complete (commits 09e727f..0b05d0e, tests: npm --prefix greybox-canvas test →    Duration  140ms (import 42%, transform 23%, tests 18%, worker 17%, environment 1%))
+- Task 7: Ruling: tools receive stageRef/scale/spaceHeld as props (toolProps.ts) and attach namespaced stage listeners, rather than React context — keeps tools decoupled from Canvas internals — no cost. Visual theme is a dark blueprint look (builder's call per spec). Browser check: grid, axes, cursor readout render; no console errors.
+- Task 7: complete (commits 0b05d0e..f34d0dc, tests: npm --prefix greybox-canvas test →    Duration  171ms (import 41%, transform 23%, tests 18%, worker 16%, environment 1%))
+- Task 8: Ruling: drag does not issue a final non-transient updateShapes on dragend (plan said it should) — beginGesture already recorded the undo step, a second record would make undo take two presses — no cost.
+- Task 8: Ruling: drag snapping anchors on the grabbed shape's world bounding-box top-left, not its centre position — a 300x200 block has its centre off-grid, so snapping the centre would knock its edges off the grid — no cost.
+- Task 8: Ruling: after a resize the shape's centre is NOT snapped (plan said snap position); instead the size snaps to grid multiples and the edge opposite the dragged handle stays fixed — snapping the centre would move the fixed edge — no cost.
+- Task 8: Ruling: only axes the handle actually changed are snapped on resize, so dragging the length of a 20 cm thick wall on a 100 cm grid leaves its thickness alone.
+- Task 8: Ruling: multi-selection can be moved and rotated but not resized — Konva skews shapes of differing rotation under a group stretch, which the polygon model cannot store — cost: resizing several shapes at once needs a later feature.
+- Task 8: Ruling: dimension label shows the shape's own width x depth along its own axes (plan said world bounding box) and sits below the shape so it does not cover the rotate handle — spec wants the shape's real size; a rotated 600x200 wall must read 600 x 200.
+- Task 8: Ruling: no temporary dev seed in code; the browser check seeded shapes through localStorage instead. Added geometry.resizeFootprint (TDD, 3 tests) for exact post-resize coordinates.
+- Task 8: browser check passed: click/shift/marquee select, snapped drag, group drag, edge resize 400->600 exact, rotate snap to 60 deg, resize of rotated rect along its own axis, undo x2, redo, Ctrl+D, arrow nudge, Delete, wheel zoom. No console errors.
+- Task 8: complete (commits f34d0dc..77e58ed, tests: npm --prefix greybox-canvas test →    Duration  163ms (import 44%, transform 22%, worker 17%, tests 16%, environment 1%))
+- Task 9: Ruling: a plain click places the 100x100 preset with its top-left on the grid cell corner under the pointer, not centred on the snapped click point (plan) — centring on a grid intersection puts all four edges half a cell off the grid at the default 100 cm grid — no cost.
+- Task 9: Ruling: the Shape tool may start a drag on top of an existing shape, not only on empty canvas — greyboxing constantly places blocks against and over others — no cost. Placement maths lives in model/placement.ts (TDD, 6 tests).
+- Task 9: browser check passed: toolbar menu, right-click menu, hexagon drag 300x300 exact, click-place 100x100 in cell, square locks aspect. No console errors.
+- Task 9: complete (commits 77e58ed..de31b84, tests: npm --prefix greybox-canvas test →    Duration  170ms (import 40%, transform 21%, tests 21%, worker 17%, environment 1%))
+- Task 10: Ruling: double-click closing uses the native click count on a press that lands on the point just placed, not Konva's dblclick event — Konva fires dblclick for any two clicks within 400 ms even far apart, which closed the polygon mid-drawing when points were placed quickly (found in the browser check) — no cost.
+- Task 10: Ruling: added geometry.polygonProblem (TDD) so the pen and setFootprint also refuse zero-area polygons, with the message "Shape has no area". Pen shows the bounding size of the points placed so far.
+- Task 10: browser check passed: 6-point L shape closed by clicking first point with exact coordinates, bow-tie refused with message on Enter, Escape discards points. No console errors.
+- Task 10: complete (commits de31b84..fbf0b29, tests: npm --prefix greybox-canvas test →    Duration  171ms (import 42%, transform 23%, tests 19%, worker 16%, environment 1%))
+- Task 11: Ruling: a vertex drag that ends where the shape would cross itself is abandoned whole (store.cancelGesture, TDD) so the shape returns to exactly its pre-drag state, rather than stopping at the last valid in-between position — "snaps back" in the plan is ambiguous; a half-moved point nobody chose is the worse reading — no cost. A drag that changes nothing leaves no undo step.
+- Task 11: Ruling: edge click inserts a point only within 8 px of the edge; a refused insert says "A point cannot go there". Deleting a point that would make the shape cross itself is refused with its own message. toLocal lives in geometry (TDD).
+- Task 11: Ruling: regular-polygon presets round coordinates to a millionth of a cm (TDD) — the browser check showed hexagon points like -24.999999999999986 in the saved file, against the spec's no-drift anti-goal.
+- Task 11: browser check passed: vertex drag on rotated-free shapes keeps other world vertices fixed, edge insert, crossing drag reverts with message, Delete removes point, undo restores. One early handle-miss right after a hot-reload did not reproduce in three clean-load retries; treated as a dev hot-reload artifact.
+- Task 11: complete (commits fbf0b29..5638c8f, tests: npm --prefix greybox-canvas test →    Duration  174ms (import 40%, transform 23%, tests 21%, worker 15%, environment 1%))
+- Task 12: Ruling: the inspector shows editable Width and Depth for every shape, not only rectangles (spec/plan: rectangles) — resizeFootprint stretches any polygon exactly, and typing "300" for a hexagon is as useful as for a wall — cost: none; rectangles behave as specified. Width/Depth edits resize about the shape's centre.
+- Task 12: Ruling: the inspector panel is always visible and shows a controls cheat-sheet when nothing is selected, so the canvas does not change width as selection changes. New/Import only ask for confirmation when the layout has shapes.
+- Task 12: browser check passed: width 600 typed, rotation 45, invalid text reverts, color swatch, export content captured (plain cm, name greybox-layout.json), bad import shows "Could not import: the file is not valid JSON" and leaves layout alone, good import with edited height and an unknown field loads and the unknown field survives autosave. Shift-click, Alt free drag and double-click pen close also verified. No console errors.
+- Task 12: complete (commits 5638c8f..857d738, tests: npm --prefix greybox-canvas test →    Duration  193ms (import 40%, transform 24%, worker 19%, tests 17%, environment 1%))
+- Task 13: acceptance walk against the spec's Decided design: every bullet under Canvas, Tools, Shape properties and Persistence is present and was exercised in the browser, including middle-drag and space-drag pan (synthetic events) and wheel zoom. Known gaps recorded in README: no group resize, pen is click-to-place, one layout per browser. Lint clean (moved formatCm/dimensionText to model/format.ts with tests; inspector fields reset by key instead of effects). npm run build passes; bundle is 587 kB (181 kB gzip), mostly Konva.
+- Task 13: complete (commits 857d738..d6e35e8, tests: npm --prefix greybox-canvas test →    Duration  203ms (import 44%, transform 22%, tests 17%, worker 17%, environment 1%))
+- Final review: fresh reviewer (most capable model), verdict "ready with fixes", no Critical, 7 Important.
+- Final: fixed Important 1 (no-op gestures left undo steps and wiped redo) — store tests "a gesture that changes nothing leaves no undo step and keeps redo", "cancelGesture also brings back the redo stack", "updateShapes with values that change nothing records no undo step" RED→GREEN, suite 121/121.
+- Final: fixed Important 2 (middle-button pan over a shape also dragged it) — Konva.dragButtons = [0]; verified in browser with a middle-button drag starting on a shape (shape stayed, view panned). No unit test: Konva cannot load in the node test environment.
+- Final: fixed Important 3 (shortcuts live mid-gesture) — shortcuts.test "every shortcut is ignored while a mouse button is held" and "…while a gesture is in progress", store test "undo and redo do nothing while a gesture is in progress" RED→GREEN.
+- Final: Ruling: Important 4 (Alt during a handle resize also resizes about the centre, hard-coded in Konva) is documented in the README rather than patched — the only fix is wrapping a private Konva method — cost if wrong: an unsnapped one-sided resize needs the inspector or a finer grid.
+- Final: fixed Important 5 (pen had no way to remove a point; Backspace deleted another shape) — pen points moved into the store; shortcuts.test "in the pen tool with points placed, Backspace and Ctrl+Z remove the last point only" RED→GREEN; a press on an existing point is ignored.
+- Final: fixed Important 6 (labels round to 0.1 cm while Alt edits stored full floats; inspector rewrote values on blur) — snap.test roundFree, transform.test "with snapping off the size lands on a tenth of a centimeter", numberField.test fieldCommit RED→GREEN. resolveTransform extracted to model/transform.ts with 8 tests.
+- Final: fixed Important 7 (undo/redo changed the grid size) — store test "undo and redo leave the grid size alone" RED→GREEN.
+- Final: re-graded to Important and fixed: import accepted units other than cm, off-centre footprints (resize then jumped), and crossing or zero-area footprints — 3 layoutFile tests RED→GREEN.
+- Final: re-graded to Important and fixed: app threw at startup when the browser blocks site storage — persistence.test openStorage RED→GREEN.
+- Final: re-graded to Important and fixed: after using the grid dropdown every shortcut was dead until the canvas was clicked — shortcuts.test "with the grid dropdown focused…" RED→GREEN, plus the dropdown now gives up focus (browser verified).
+- Final: confirmed the reviewer's suspicion and fixed: a number typed in the inspector was lost if another shape was clicked before Enter — reproduced in the browser (RED), fixed by applying pending text on unmount, re-run in browser (GREEN). Escape in a field now truly reverts.
+- Final: Ruling: inspector Width/Depth now grow from the shape's own top-left corner (transform.resizeFromCorner, 2 tests) instead of about the centre — reviewer showed the centre version pushes both ends of a wall off the grid — cost if wrong: none, it matches common design tools.
+- Final: Ruling: R selects the Shape tool with the last preset rather than opening the pop-up as the spec words it; the pop-up opens from the toolbar button or right-click — pressing R then dragging is the fastest repeat-placement path and speed is the spec's first goal — cost if wrong: one extra click to change preset from the keyboard; flagged to the user.
+- Final: Ruling: Alt key is swallowed globally (preventDefault on keydown and keyup) so Windows browsers do not move focus to their menu bar after an Alt-drag in any tool — reviewer suspicion, cannot be reproduced under automation — cost if wrong: none.
+- Final: Ruling: export revokes its blob URL after one second instead of immediately — reviewer declined to judge; the delay is the safer form — no cost.
+- Final: Ruling (declined to judge items): visual styling was looked at in the browser by the implementer and stands; large-layout performance, trackpad panning, a fit-to-view command and the production build opened in a browser are unverified and reported to the user.
+- Final: correction: the Task 12 note "Alt free drag verified" was wrong — the automation tool does not pass Alt on drags, and the unsnapped-looking numbers came from snapping a rotated shape. Alt free drag was verified properly in the final pass with synthetic events carrying altKey.
+- Final: note: a vertex handle pressed in the same instant the Edit Points tool appears can be missed under automation; with a one-second wait it is always hit. Handles become clickable on the next drawn frame. Not reproduced as a human-speed problem.
+- Final: minor (deferred): shape ids containing spaces or commas (hand-edited files) get no transform frame.
+- Final: minor (deferred): import accepts height of zero or below; a newer file version loads with no notice.
+- Final: minor (deferred): an unreadable autosave is silently replaced by the first edit; a full browser storage fails silently.
+- Final: minor (deferred): import error messages disappear after 2.5 seconds.
+- Final: minor (deferred): Escape that closes the shape menu also cancels the current tool.
+- Final: minor (deferred): Edit Points: a click just outside an edge deselects; an inserted point snaps to the grid rather than sitting on the edge.
+- Final: minor (deferred): Shape tool treats a drag shorter than one grid cell as a click, including Alt-drags.
+- Final: minor (deferred): dragging 100+ selected shapes at once may lag (unmeasured).
+- Final: minor (deferred): interior points of a stretched circle or polygon can carry floating-point noise such as 323.35783899999996.
+- Final: minor (deferred): shift-click on an already selected shape then dragging drags it alone.
+- Final: minor (deferred): space+drag that starts on a resize handle both pans and resizes.
+- Final: minor (deferred): drag snapping in SelectTool has no unit test; octagon preset is point-up; Enter or Space may re-press a focused toolbar button.

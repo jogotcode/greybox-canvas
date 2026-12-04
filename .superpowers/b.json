@@ -1,2 +1,0 @@
-[["import { DimensionLabel, formatCm } from './DimensionLabel'\n","import { DimensionLabel } from './DimensionLabel'\n"],
-["import {\n  bakeScale,","import { formatCm } from '../model/format'\nimport {\n  bakeScale,"]]

@@ -1,2 +1,0 @@
-[["import { parseNumber } from './numberField'","import { fieldCommit } from './numberField'"],
-["    const parsed = parseNumber(text, min)\n    if (parsed === null) {\n      setText(formatCm(value))\n      return\n    }\n    setText(formatCm(parsed))\n    if (parsed !== value) onCommit(parsed)","    // Nothing is committed unless the text was actually edited into a valid number.\n    const parsed = fieldCommit(text, value, min)\n    if (parsed === null) {\n      setText(formatCm(value))\n      return\n    }\n    setText(formatCm(parsed))\n    onCommit(parsed)"]]

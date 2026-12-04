@@ -1,1 +1,0 @@
-[["  const latest = useRef(callback)\n  latest.current = callback\n  useEffect(() => {","  const latest = useRef(callback)\n  useEffect(() => {\n    latest.current = callback\n  })\n  useEffect(() => {"]]
