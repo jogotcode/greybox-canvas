@@ -5,20 +5,26 @@ import {
   activeShapes,
   allGrids,
   defaultNewHeight,
+  baseGridOf,
   dimmedShapes,
-  gridAbove,
-  gridBelow,
   gridById,
   gridHeightProblem,
   gridIdOf,
   gridNameProblem,
+  gridOn,
   moveShapesToGrid,
   nextLevelName,
+  plainGrids,
   resolveActive,
   roundHeight,
+  settleTopGrids,
+  stepTarget,
+  topGridName,
+  topOf,
   withActiveGrid,
   withGridHeight,
   withoutGrid,
+  wouldLoop,
 } from './grids'
 import type { GridDef, LayoutDocument, Shape } from './types'
 
@@ -86,12 +92,12 @@ test('the active grid defaults to Ground', () => {
 })
 
 test('above and below go by height', () => {
-  expect(gridBelow(d, 'g_1')).toBe(GROUND)
-  expect(gridBelow(d, 'ground')).toBe(base)
-  expect(gridBelow(d, 'g_b')).toBeUndefined()
-  expect(gridAbove(d, 'g_1')).toBe(roof)
-  expect(gridAbove(d, 'g_2')).toBeUndefined()
-  expect(gridAbove(d, 'nope')).toBeUndefined()
+  const on = (id: string) => doc([], ALL, id)
+  expect(stepTarget(on('g_1'), -1)).toBe(GROUND)
+  expect(stepTarget(d, -1)).toBe(base)
+  expect(stepTarget(on('g_b'), -1)).toBeUndefined()
+  expect(stepTarget(on('g_1'), 1)).toBe(roof)
+  expect(stepTarget(on('g_2'), 1)).toBeUndefined()
 })
 
 const spread = [
@@ -156,16 +162,17 @@ test('withActiveGrid leaves the key out for Ground', () => {
 })
 
 test('resolveActive keeps a grid that still exists', () => {
-  expect(resolveActive(d, 'g_1', 300)).toBe('g_1')
-  expect(resolveActive(d, 'ground', 0)).toBe('ground')
+  expect(resolveActive(d, l1)).toBe('g_1')
+  expect(resolveActive(d, GROUND)).toBe('ground')
 })
 
 test('resolveActive falls to the next grid below', () => {
   const two = doc([], [roof, base])
-  expect(resolveActive(two, 'g_1', 300)).toBe('ground')
-  expect(resolveActive(two, 'gone', 700)).toBe('g_2')
-  expect(resolveActive(two, 'gone', -100)).toBe('g_b')
-  expect(resolveActive(two, 'gone', -900)).toBe('ground')
+  const gone = (height: number): GridDef => ({ id: 'gone', name: 'Gone', height })
+  expect(resolveActive(two, l1)).toBe('ground')
+  expect(resolveActive(two, gone(700))).toBe('g_2')
+  expect(resolveActive(two, gone(-100))).toBe('g_b')
+  expect(resolveActive(two, gone(-900))).toBe('ground')
 })
 
 test("changing a grid's height moves its shapes and no others", () => {
@@ -233,4 +240,207 @@ test('removing the active grid falls to the one below', () => {
 
 test('removing another grid leaves the active one alone', () => {
   expect(withoutGrid(doc([], ALL, 'g_1'), 'g_2').doc.activeGrid).toBe('g_1')
+})
+
+// --- Relative grids ---
+
+const crate = shape({ id: 'crate', name: 'Crate', height: 100 })
+const top: GridDef = { id: 'g_t', name: 'Top of Crate', height: 100, on: 'crate' }
+const WITH_TOP = [...ALL, top]
+const gridOf = (layout: LayoutDocument, id: string) => layout.grids!.find((g) => g.id === id)!
+const shapeOf = (layout: LayoutDocument, id: string) => layout.shapes.find((sh) => sh.id === id)!
+
+test("a shape's top is its elevation plus its height", () => {
+  expect(topOf({ elevation: 300, height: 120.5 })).toBe(420.5)
+  expect(topOf({ elevation: 0.1, height: 0.2 })).toBe(0.3)
+})
+
+test('finds the relative grid built on a shape', () => {
+  const layout = doc([crate, shape({ id: 'other' })], WITH_TOP)
+  expect(gridOn(layout, 'crate')).toBe(top)
+  expect(gridOn(layout, 'other')).toBeUndefined()
+})
+
+test('plain grids leave relative ones out', () => {
+  expect(plainGrids(doc([crate], WITH_TOP)).map((g) => g.name)).toEqual([
+    'Roof',
+    'Level 1',
+    'Ground',
+    'Basement',
+  ])
+})
+
+test('the base of a relative grid is the grid its shape is on', () => {
+  expect(baseGridOf(doc([{ ...crate, grid: 'g_1' }], WITH_TOP), top)).toBe(l1)
+  expect(baseGridOf(doc([crate], WITH_TOP), top)).toBe(GROUND)
+  expect(baseGridOf(doc([], WITH_TOP), top)).toBeUndefined()
+  expect(baseGridOf(doc([crate], WITH_TOP), l1)).toBeUndefined()
+})
+
+test('on a relative grid the dimmed shapes are those of its base grid', () => {
+  const layout = doc(
+    [
+      crate,
+      shape({ id: 'neighbour' }),
+      shape({ id: 'onTop', grid: 'g_t', elevation: 100 }),
+      shape({ id: 'cellar', grid: 'g_b', elevation: -300 }),
+    ],
+    WITH_TOP,
+    'g_t',
+  )
+  expect(ids(activeShapes(layout))).toEqual(['onTop'])
+  expect(ids(dimmedShapes(layout))).toEqual(['crate', 'neighbour'])
+})
+
+test('a plain grid never dims a relative grid', () => {
+  const layout = doc(
+    [crate, shape({ id: 'onTop', grid: 'g_t', elevation: 100 })],
+    WITH_TOP,
+    'g_1',
+  )
+  expect(ids(dimmedShapes(layout))).toEqual(['crate'])
+})
+
+test('Page keys step through plain grids only', () => {
+  expect(stepTarget(doc([crate], WITH_TOP), 1)).toBe(l1)
+  expect(stepTarget(doc([crate], WITH_TOP, 'g_1'), -1)).toBe(GROUND)
+})
+
+test('from a relative grid, down goes to its base', () => {
+  expect(stepTarget(doc([crate], WITH_TOP, 'g_t'), -1)).toBe(GROUND)
+  expect(stepTarget(doc([{ ...crate, grid: 'g_1', elevation: 300 }], WITH_TOP, 'g_t'), -1)).toBe(l1)
+})
+
+test('from a relative grid, up goes to the plain grid at or above it', () => {
+  const at = (height: number) => doc([crate], [...ALL, { ...top, height }], 'g_t')
+  expect(stepTarget(at(100), 1)).toBe(l1)
+  expect(stepTarget(at(300), 1)).toBe(l1)
+  expect(stepTarget(at(700), 1)).toBeUndefined()
+})
+
+test("the top grid's name comes from the shape", () => {
+  expect(topGridName(crate, ALL)).toBe('Top of Crate')
+  expect(topGridName(shape({}), ALL)).toBe('Top of shape')
+  expect(topGridName(crate, WITH_TOP)).toBe('Top of Crate 2')
+  expect(topGridName(crate, [...WITH_TOP, { id: 'x', name: 'top of crate 2', height: 5 }])).toBe(
+    'Top of Crate 3',
+  )
+})
+
+test('typed heights are checked against plain grids only', () => {
+  expect(gridHeightProblem(100, [l1, top])).toBeNull()
+  expect(gridHeightProblem(300, [l1, top])).toBe('Level 1 is already at 300 cm. Pick another height.')
+})
+
+test('typed heights have a range', () => {
+  const message = 'A grid height must be between -1,000,000 and 1,000,000 cm.'
+  expect(gridHeightProblem(2e6, [])).toBe(message)
+  expect(gridHeightProblem(-2e6, [])).toBe(message)
+  expect(gridHeightProblem(1e6, [])).toBeNull()
+})
+
+test('settling does nothing, and copies nothing, without relative grids', () => {
+  const out = settleTopGrids(d)
+  expect(out.doc).toBe(d)
+  expect(out.detached).toEqual([])
+})
+
+test('settling moves a relative grid and its shapes to the new top', () => {
+  const out = settleTopGrids(
+    doc(
+      [
+        { ...crate, height: 150 },
+        shape({ id: 'a', grid: 'g_t', elevation: 100 }),
+        shape({ id: 'b', grid: 'g_t', elevation: 130 }),
+      ],
+      WITH_TOP,
+    ),
+  ).doc
+  expect(gridOf(out, 'g_t').height).toBe(150)
+  expect(shapeOf(out, 'a').elevation).toBe(150)
+  expect(shapeOf(out, 'b').elevation).toBe(180)
+})
+
+const onA: GridDef = { id: 'g_a', name: 'Top of A', height: 100, on: 'A' }
+const onB: GridDef = { id: 'g_bb', name: 'Top of B', height: 150, on: 'B' }
+const chain = (grids: GridDef[], aHeight = 100) =>
+  doc(
+    [
+      shape({ id: 'A', height: aHeight }),
+      shape({ id: 'B', grid: 'g_a', elevation: 100, height: 50 }),
+      shape({ id: 'C', grid: 'g_bb', elevation: 150 }),
+    ],
+    grids,
+  )
+
+test('settling follows a chain', () => {
+  const out = settleTopGrids(chain([onA, onB], 300)).doc
+  expect(gridOf(out, 'g_a').height).toBe(300)
+  expect(shapeOf(out, 'B').elevation).toBe(300)
+  expect(gridOf(out, 'g_bb').height).toBe(350)
+  expect(shapeOf(out, 'C').elevation).toBe(350)
+})
+
+test('settling works whatever order the grids are listed in', () => {
+  const out = settleTopGrids(chain([onB, onA], 300)).doc
+  expect(gridOf(out, 'g_a').height).toBe(300)
+  expect(shapeOf(out, 'B').elevation).toBe(300)
+  expect(gridOf(out, 'g_bb').height).toBe(350)
+  expect(shapeOf(out, 'C').elevation).toBe(350)
+})
+
+test('settling turns a grid whose shape is gone into an ordinary one', () => {
+  const out = settleTopGrids(doc([shape({ id: 'onTop', grid: 'g_t', elevation: 100 })], WITH_TOP))
+  const grid = gridOf(out.doc, 'g_t')
+  expect(grid.height).toBe(100)
+  expect('on' in grid).toBe(false)
+  expect(shapeOf(out.doc, 'onTop').elevation).toBe(100)
+  expect(out.detached.map((g) => g.id)).toEqual(['g_t'])
+})
+
+test('settling a settled layout changes nothing', () => {
+  const settled = chain([onA, onB])
+  expect(settleTopGrids(settled).doc).toBe(settled)
+})
+
+test('settling does not hang on a loop', () => {
+  const looped = doc([{ ...crate, grid: 'g_t', elevation: 100 }], WITH_TOP)
+  expect(() => settleTopGrids(looped)).not.toThrow()
+})
+
+test('moving a shape onto its own top would loop', () => {
+  const layout = doc([crate], WITH_TOP)
+  expect(wouldLoop(layout, 'crate', 'g_t')).toBe(true)
+  expect(wouldLoop(layout, 'crate', 'g_1')).toBe(false)
+  expect(wouldLoop(layout, 'crate', 'ground')).toBe(false)
+})
+
+test('a loop through a chain is caught', () => {
+  const layout = chain([onA, onB])
+  expect(wouldLoop(layout, 'A', 'g_bb')).toBe(true)
+  expect(wouldLoop(layout, 'B', 'g_a')).toBe(false)
+  expect(wouldLoop(layout, 'C', 'g_a')).toBe(false)
+})
+
+test('a vanished relative grid falls to its base', () => {
+  expect(resolveActive(doc([crate]), top)).toBe('ground')
+  expect(resolveActive(doc([{ ...crate, grid: 'g_1' }]), top)).toBe('g_1')
+})
+
+test('a vanished grid never falls to a relative one', () => {
+  expect(resolveActive(doc([crate], [roof, base, top]), l1)).toBe('ground')
+})
+
+test('a vanished relative grid whose shape is gone too falls to the plain grid below', () => {
+  expect(resolveActive(doc([]), { ...top, height: 400 })).toBe('g_1')
+})
+
+test('removing a relative grid leaves its shape and falls to its base', () => {
+  const out = withoutGrid(
+    doc([crate, shape({ id: 'onTop', grid: 'g_t', elevation: 100 })], WITH_TOP, 'g_t'),
+    'g_t',
+  )
+  expect(ids(out.doc.shapes)).toEqual(['crate'])
+  expect(out.removed).toBe(1)
+  expect(activeGrid(out.doc)).toBe(GROUND)
 })

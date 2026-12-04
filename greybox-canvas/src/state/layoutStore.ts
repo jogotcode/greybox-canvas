@@ -3,8 +3,6 @@ import { polygonProblem, recenter, rotatePoint } from '../model/geometry'
 import {
   GROUND_ID,
   activeGrid,
-  gridAbove,
-  gridBelow,
   gridById,
   gridHeightProblem,
   gridIdOf,
@@ -12,6 +10,7 @@ import {
   moveShapesToGrid,
   resolveActive,
   roundHeight,
+  stepTarget,
   withActiveGrid,
   withGridHeight,
   withoutGrid,
@@ -252,8 +251,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
 
   /** Carries the active grid into a layout taken from history, where it is not recorded. */
   const carryActive = (target: LayoutDocument, from: LayoutDocument): LayoutDocument => {
-    const active = activeGrid(from)
-    return withActiveGrid(target, resolveActive(target, active.id, active.height))
+    return withActiveGrid(target, resolveActive(target, activeGrid(from)))
   }
 
   /**
@@ -515,9 +513,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     },
 
     stepActiveGrid: (direction) => {
-      const { doc } = get()
-      const current = activeGrid(doc).id
-      const target = direction > 0 ? gridAbove(doc, current) : gridBelow(doc, current)
+      const target = stepTarget(get().doc, direction)
       if (target) get().setActiveGrid(target.id)
     },
 

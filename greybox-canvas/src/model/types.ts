@@ -28,8 +28,13 @@ export interface LabelDef {
 export interface GridDef {
   id: string
   name: string
-  /** Height above the ground in cm, kept to a tenth. Never 0, and no two grids share one. */
+  /**
+   * Height above the ground in cm. A height the user types is kept to a tenth, is never 0 and
+   * is not shared with another plain grid. A relative grid's height is the top of its shape.
+   */
   height: number
+  /** Id of the shape this grid is built on. Present only on a relative grid. */
+  on?: string
   /** Fields this editor does not understand, preserved through import and export. */
   extra?: Record<string, unknown>
 }

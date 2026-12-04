@@ -8,6 +8,8 @@ export const GROUND: GridDef = { id: GROUND_ID, name: 'Ground', height: 0 }
 
 /** How far above the highest grid a new grid is offered, in cm: one storey. */
 const STOREY = 300
+/** The furthest from the ground a typed grid height may be, in cm. */
+const HEIGHT_LIMIT = 1_000_000
 
 /** Grid heights are kept to a tenth of a centimeter. */
 export function roundHeight(value: number): number {
@@ -38,18 +40,56 @@ export function activeGrid(doc: LayoutDocument): GridDef {
   return (doc.activeGrid !== undefined ? gridById(doc, doc.activeGrid) : undefined) ?? GROUND
 }
 
-/** The next grid up by height, if there is one. */
-export function gridAbove(doc: LayoutDocument, id: string): GridDef | undefined {
-  const order = allGrids(doc)
-  const at = order.findIndex((g) => g.id === id)
-  return at > 0 ? order[at - 1] : undefined
+/** A relative grid is built on a shape and follows the top of it. Any other grid is plain. */
+export function isRelative(grid: GridDef): boolean {
+  return grid.on !== undefined
 }
 
-/** The next grid down by height, if there is one. */
-export function gridBelow(doc: LayoutDocument, id: string): GridDef | undefined {
-  const order = allGrids(doc)
-  const at = order.findIndex((g) => g.id === id)
+/** The height of a shape's top face above the ground. For a room that is the top of the ceiling. */
+export function topOf(shape: Pick<Shape, 'elevation' | 'height'>): number {
+  return tidy(shape.elevation + shape.height)
+}
+
+/** The relative grid built on a shape, if it has one. A shape has at most one. */
+export function gridOn(doc: LayoutDocument, shapeId: string): GridDef | undefined {
+  return docGrids(doc).find((g) => g.on === shapeId)
+}
+
+/** Ground and the plain grids, highest first. These are the storeys; relative grids branch off them. */
+export function plainGrids(doc: LayoutDocument): GridDef[] {
+  return allGrids(doc).filter((g) => !isRelative(g))
+}
+
+/** For a relative grid, the grid its shape is on. Undefined for a plain grid or a missing shape. */
+export function baseGridOf(doc: LayoutDocument, grid: GridDef): GridDef | undefined {
+  if (grid.on === undefined) return undefined
+  const shape = doc.shapes.find((sh) => sh.id === grid.on)
+  return shape ? gridById(doc, gridIdOf(shape)) : undefined
+}
+
+/** The next plain grid down from a plain grid, if there is one. */
+function plainBelow(doc: LayoutDocument, grid: GridDef): GridDef | undefined {
+  const order = plainGrids(doc)
+  const at = order.findIndex((g) => g.id === grid.id)
   return at >= 0 ? order[at + 1] : undefined
+}
+
+/**
+ * Where Page Up (1) or Page Down (-1) leads from the active grid. Plain grids are stepped
+ * through by height. From a relative grid, down is the grid its shape is on, and up is the
+ * lowest plain grid at or above it.
+ */
+export function stepTarget(doc: LayoutDocument, direction: 1 | -1): GridDef | undefined {
+  const active = activeGrid(doc)
+  const order = plainGrids(doc)
+  if (!isRelative(active)) {
+    const at = order.findIndex((g) => g.id === active.id)
+    if (at < 0) return undefined
+    return direction > 0 ? order[at - 1] : order[at + 1]
+  }
+  if (direction < 0) return baseGridOf(doc, active) ?? order.find((g) => g.height <= active.height)
+  const above = order.filter((g) => g.height >= active.height)
+  return above[above.length - 1]
 }
 
 export function shapesOn(doc: LayoutDocument, gridId: string): Shape[] {
@@ -65,9 +105,14 @@ export function activeShapes(doc: LayoutDocument): Shape[] {
   return shapesOn(doc, activeGrid(doc).id)
 }
 
-/** The shapes on the grid just below the active one, shown dimmed for reference. */
+/**
+ * The shapes shown dimmed for reference. Under a plain grid that is the next plain grid down.
+ * Under a relative grid it is the grid of the shape being built on, so that shape and what
+ * stands around it are in view.
+ */
 export function dimmedShapes(doc: LayoutDocument): Shape[] {
-  const below = gridBelow(doc, activeGrid(doc).id)
+  const active = activeGrid(doc)
+  const below = isRelative(active) ? baseGridOf(doc, active) : plainBelow(doc, active)
   return below ? shapesOn(doc, below.id) : []
 }
 
@@ -81,16 +126,24 @@ export function gridNameProblem(name: string, grids: GridDef[], ignoreId?: strin
   return taken ? `There is already a grid called ${trimmed}.` : null
 }
 
-/** Says what is wrong with a grid height, or null. Pass ignoreId when moving that grid. */
+/**
+ * Says what is wrong with a height typed for a plain grid, or null. Pass ignoreId when moving
+ * that grid. Only plain grids are compared: a relative grid may sit at any height.
+ */
 export function gridHeightProblem(
   height: number,
   grids: GridDef[],
   ignoreId?: string,
 ): string | null {
   if (!Number.isFinite(height)) return 'A grid height must be a number of cm.'
+  if (Math.abs(height) > HEIGHT_LIMIT) {
+    return 'A grid height must be between -1,000,000 and 1,000,000 cm.'
+  }
   const rounded = roundHeight(height)
   if (rounded === 0) return 'Ground is already at 0. Pick another height.'
-  const other = grids.find((g) => g.id !== ignoreId && roundHeight(g.height) === rounded)
+  const other = grids.find(
+    (g) => g.id !== ignoreId && !isRelative(g) && roundHeight(g.height) === rounded,
+  )
   return other
     ? `${other.name} is already at ${formatCm(rounded)} cm. Pick another height.`
     : null
@@ -117,12 +170,42 @@ export function withActiveGrid(doc: LayoutDocument, id: string): LayoutDocument 
 
 /**
  * Which grid should be active in a layout, given the one that was. If that grid is still there
- * it stays. Otherwise the next grid below where it was takes over, or Ground.
+ * it stays. If it was a relative grid and its shape is still there, the grid that shape is on
+ * takes over. Otherwise the next plain grid below where it was does, or Ground. A relative grid
+ * is never picked this way: it would be the top of some unrelated shape.
  */
-export function resolveActive(doc: LayoutDocument, wantedId: string, wantedHeight: number): string {
-  if (gridById(doc, wantedId)) return wantedId
-  const below = allGrids(doc).find((g) => g.height < wantedHeight)
+export function resolveActive(doc: LayoutDocument, wanted: GridDef): string {
+  if (gridById(doc, wanted.id)) return wanted.id
+  const base = baseGridOf(doc, wanted)
+  if (base) return base.id
+  const below = plainGrids(doc).find((g) => g.height < wanted.height)
   return below ? below.id : GROUND_ID
+}
+
+/** A name for the relative grid built on a shape: "Top of Crate", numbered if that is taken. */
+export function topGridName(shape: Pick<Shape, 'name'>, grids: GridDef[]): string {
+  const taken = new Set(grids.map((g) => g.name.trim().toLowerCase()))
+  const base = `Top of ${shape.name?.trim() || 'shape'}`
+  if (!taken.has(base.toLowerCase())) return base
+  let n = 2
+  while (taken.has(`${base} ${n}`.toLowerCase())) n++
+  return `${base} ${n}`
+}
+
+/**
+ * Whether putting a shape on a grid would make it stand on its own top: the grid is built on
+ * that shape, or on a shape that stands on a grid built on it, and so on down.
+ */
+export function wouldLoop(doc: LayoutDocument, shapeId: string, gridId: string): boolean {
+  let grid = gridById(doc, gridId)
+  // Each step goes one grid down, so there cannot be more steps than grids.
+  for (let steps = docGrids(doc).length; grid?.on !== undefined && steps > 0; steps--) {
+    if (grid.on === shapeId) return true
+    const support = doc.shapes.find((sh) => sh.id === grid!.on)
+    if (!support) return false
+    grid = gridById(doc, gridIdOf(support))
+  }
+  return false
 }
 
 const withGrids = (doc: LayoutDocument, grids: GridDef[]): LayoutDocument => {
@@ -131,13 +214,17 @@ const withGrids = (doc: LayoutDocument, grids: GridDef[]): LayoutDocument => {
 }
 
 /**
- * Moves a grid to a new height and every shape on it by the same amount, so each shape keeps
+ * Moves a grid to a typed height and every shape on it by the same amount, so each shape keeps
  * its height above the grid. Shapes on other grids are returned as they are.
  */
 export function withGridHeight(doc: LayoutDocument, id: string, height: number): LayoutDocument {
+  return shiftGrid(doc, id, roundHeight(height))
+}
+
+/** As withGridHeight, to an exact height that is not rounded to a tenth. */
+function shiftGrid(doc: LayoutDocument, id: string, next: number): LayoutDocument {
   const grid = docGrids(doc).find((g) => g.id === id)
   if (!grid) return doc
-  const next = roundHeight(height)
   const delta = next - grid.height
   return {
     ...withGrids(doc, docGrids(doc).map((g) => (g.id === id ? { ...g, height: next } : g))),
@@ -187,6 +274,51 @@ export function withoutGrid(
     ...withGrids(doc, docGrids(doc).filter((g) => g.id !== id)),
     shapes: kept,
   }
-  if (doc.activeGrid === id) next = withActiveGrid(next, resolveActive(next, id, grid.height))
+  if (doc.activeGrid === id) next = withActiveGrid(next, resolveActive(next, grid))
   return { doc: next, removed: doc.shapes.length - kept.length }
+}
+
+/**
+ * Makes every relative grid agree with the shape it is built on. A grid whose shape got taller,
+ * shorter, higher or lower moves to the new top, and every shape on it moves by the same amount;
+ * that can move the top of one of those shapes, so the work repeats up the stack. A grid whose
+ * shape is gone stops following: it keeps its height and its shapes and becomes a plain grid.
+ *
+ * Returns the same layout object when nothing needed doing, and the grids that became plain.
+ */
+export function settleTopGrids(doc: LayoutDocument): { doc: LayoutDocument; detached: GridDef[] } {
+  const relative = docGrids(doc).filter(isRelative)
+  if (relative.length === 0) return { doc, detached: [] }
+
+  let current = doc
+  const present = new Set(doc.shapes.map((sh) => sh.id))
+  const detached = relative.filter((g) => !present.has(g.on!))
+  if (detached.length > 0) {
+    const gone = new Set(detached.map((g) => g.id))
+    current = withGrids(
+      current,
+      docGrids(current).map((g) => {
+        if (!gone.has(g.id)) return g
+        const { on: _on, ...plain } = g
+        return plain
+      }),
+    )
+  }
+
+  // One pass lifts each grid onto its shape. A stack needs a pass per level, and a loop, which
+  // nothing should be able to make, would never settle, so the passes are counted.
+  for (let pass = 0; pass <= relative.length; pass++) {
+    let moved = false
+    for (const grid of docGrids(current)) {
+      if (grid.on === undefined) continue
+      const support = current.shapes.find((sh) => sh.id === grid.on)
+      if (!support) continue
+      const top = topOf(support)
+      if (top === grid.height) continue
+      current = shiftGrid(current, grid.id, top)
+      moved = true
+    }
+    if (!moved) break
+  }
+  return { doc: current, detached }
 }
