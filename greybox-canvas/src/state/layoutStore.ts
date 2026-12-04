@@ -1,14 +1,25 @@
 import { create } from 'zustand'
 import { polygonProblem, recenter, rotatePoint } from '../model/geometry'
-import { newShapeId } from '../model/ids'
+import { newLabelId, newShapeId } from '../model/ids'
+import {
+  applyLabel,
+  isShapeLabel,
+  labelNameProblem,
+  labelProblem,
+  shapeProblem,
+  withLabelChanges,
+} from '../model/labels'
+import type { LabelChanges } from '../model/labels'
 import type { PresetId } from '../model/presets'
 import {
   DEFAULT_COLOR,
   DEFAULT_ELEVATION,
   DEFAULT_HEIGHT,
+  DEFAULT_WALL_THICKNESS,
+  docLabels,
   emptyDocument,
 } from '../model/types'
-import type { LayoutDocument, Shape, Tool, Vec2 } from '../model/types'
+import type { LabelDef, LayoutDocument, Shape, Tool, Vec2 } from '../model/types'
 
 const HISTORY_LIMIT = 200
 const MESSAGE_MS = 2500
@@ -34,6 +45,13 @@ export interface LayoutState {
   gestureActive: boolean
   /** Points placed so far by the Pen tool, in world cm. */
   penPoints: Vec2[]
+  /** True while the Labels pop-out is showing. */
+  labelMenuOpen: boolean
+  /**
+   * Why the latest updateShapes or setFootprint was refused on account of a label or a room, or
+   * null. A tool that shows its own text for a refusal should prefer this when it is set.
+   */
+  lastRefusal: string | null
 
   setTool(tool: Tool): void
   setActivePreset(id: PresetId): void
@@ -48,11 +66,16 @@ export interface LayoutState {
   endGesture(): void
   /** Abandons the gesture: restores the layout and redo stack, and drops its undo step. */
   cancelGesture(): void
-  /** Patches shapes by id. Pass transient during a gesture so no extra undo steps are made. */
-  updateShapes(patches: Record<string, Partial<Shape>>, opts?: { transient?: boolean }): void
+  /**
+   * Patches shapes by id. Pass transient during a gesture so no extra undo steps are made.
+   * Refuses the whole call (returns false, changes nothing) if any patched shape would disagree
+   * with its label or stop being a sound room; unless transient, it also shows why.
+   */
+  updateShapes(patches: Record<string, Partial<Shape>>, opts?: { transient?: boolean }): boolean
   /**
    * Replaces a shape's local footprint, keeping every vertex where it is in the world.
-   * Refuses (returns false, changes nothing) under three points, with no area, or if edges cross.
+   * Refuses (returns false, changes nothing) under three points, with no area, if edges cross,
+   * or if the shape's label or room does not allow it. It shows no message; see lastRefusal.
    */
   setFootprint(id: string, footprint: Vec2[], opts?: { transient?: boolean }): boolean
   deleteShapes(ids: string[]): void
@@ -71,6 +94,23 @@ export interface LayoutState {
   setSelectedVertex(i: number | null): void
   setPenPoints(points: Vec2[]): void
   cancelCurrent(): void
+  openLabelMenu(): void
+  closeLabelMenu(): void
+  /**
+   * Makes a label and gives it to the shapes named. Returns its id, or null (with a message)
+   * if the name or contents are not allowed or a shape could not take it. One undo step.
+   */
+  addLabel(label: Omit<LabelDef, 'id'>, assignTo?: string[]): string | null
+  /** Edits a label and rewrites every shape wearing it. All or nothing. One undo step. */
+  updateLabel(id: string, changes: LabelChanges): boolean
+  /** Makes a shape label take a shape's outline and height, and gives that shape the label. */
+  redefineLabel(id: string, shapeId: string): boolean
+  /** Deletes a label. Shapes wearing it keep their values and become free. */
+  deleteLabel(id: string): void
+  /** Gives shapes a label, replacing any they wear, or with null removes it. All or nothing. */
+  assignLabel(shapeIds: string[], labelId: string | null): boolean
+  /** Turns shapes into rooms or back into blocks. All or nothing. */
+  setRoom(shapeIds: string[], on: boolean): boolean
 }
 
 /** Fills in the defaults every new shape starts with. */
@@ -111,6 +151,52 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     })
   }
 
+  /** The first problem among the named shapes of a candidate layout, or null. */
+  const problemIn = (next: LayoutDocument, touched: string[]): string | null => {
+    const labels = docLabels(next)
+    const ids = new Set(touched)
+    for (const sh of next.shapes) {
+      if (!ids.has(sh.id)) continue
+      const problem = shapeProblem(sh, labels)
+      if (problem) return problem
+    }
+    return null
+  }
+
+  const clearRefusal = () => {
+    if (get().lastRefusal !== null) set({ lastRefusal: null })
+  }
+
+  const refuse = (text: string): false => {
+    get().showMessage(text)
+    return false
+  }
+
+  /**
+   * Makes a candidate layout the current one as a single undo step, provided every touched
+   * shape is sound in it. Otherwise shows why and changes nothing.
+   */
+  const commit = (next: LayoutDocument, touched: string[]): boolean => {
+    const { doc } = get()
+    if (sameValue(next, doc)) return true
+    const problem = problemIn(next, touched)
+    if (problem) return refuse(problem)
+    record()
+    set({ doc: next })
+    return true
+  }
+
+  /** A layout with its label list replaced. The key is left out when the list is empty. */
+  const withLabels = (doc: LayoutDocument, labels: LabelDef[]): LayoutDocument => {
+    const { labels: _old, ...rest } = doc
+    return labels.length > 0 ? { ...rest, labels } : rest
+  }
+
+  const withoutLabel = (shape: Shape): Shape => {
+    const { label: _label, ...rest } = shape
+    return rest
+  }
+
   const existing = (doc: LayoutDocument, ids: string[]) => {
     const present = new Set(doc.shapes.map((sh) => sh.id))
     return ids.filter((id) => present.has(id))
@@ -130,11 +216,18 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     cancelToken: 0,
     gestureActive: false,
     penPoints: [],
+    labelMenuOpen: false,
+    lastRefusal: null,
 
     setTool: (tool) => set({ tool, selectedVertex: null, penPoints: [] }),
     setActivePreset: (activePreset) => set({ activePreset }),
     setGridSize: (gridSize) => set({ doc: { ...get().doc, gridSize } }),
-    select: (ids) => set({ selection: ids, selectedVertex: null }),
+    select: (ids) =>
+      set({
+        selection: ids,
+        selectedVertex: null,
+        labelMenuOpen: ids.length > 0 && get().labelMenuOpen,
+      }),
 
     addShape: (shape) => {
       const id = newShapeId()
@@ -175,7 +268,20 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     },
 
     updateShapes: (patches, opts) => {
-      if (Object.keys(patches).length === 0) return
+      clearRefusal()
+      if (Object.keys(patches).length === 0) return true
+      const { doc } = get()
+      const patched = doc.shapes
+        .filter((sh) => patches[sh.id])
+        .map((sh) => ({ ...sh, ...patches[sh.id] }))
+      const labels = docLabels(doc)
+      for (const sh of patched) {
+        const problem = shapeProblem(sh, labels)
+        if (!problem) continue
+        set({ lastRefusal: problem })
+        if (!opts?.transient) get().showMessage(problem)
+        return false
+      }
       if (!opts?.transient) {
         // An edit that leaves every value as it was is not worth an undo step.
         const changes = get().doc.shapes.some((sh) => {
@@ -184,19 +290,26 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
           const current = sh as unknown as Record<string, unknown>
           return Object.keys(patch).some((key) => !sameValue(patch[key], current[key]))
         })
-        if (!changes) return
+        if (!changes) return true
         record()
       }
       applyPatches(patches)
+      return true
     },
 
     setFootprint: (id, footprint, opts) => {
+      clearRefusal()
       const shape = get().doc.shapes.find((sh) => sh.id === id)
       if (!shape) return false
       if (polygonProblem(footprint) !== null) return false
       const { footprint: local, center } = recenter(footprint)
       const [ox, oy] = rotatePoint(center, shape.rotation)
       const position: Vec2 = [shape.position[0] + ox, shape.position[1] + oy]
+      const problem = shapeProblem({ ...shape, footprint: local, position }, docLabels(get().doc))
+      if (problem) {
+        set({ lastRefusal: problem })
+        return false
+      }
       if (!opts?.transient) record()
       applyPatches({ [id]: { footprint: local, position } })
       return true
@@ -211,6 +324,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         doc: { ...doc, shapes: doc.shapes.filter((sh) => !doomed.has(sh.id)) },
         selection: get().selection.filter((id) => !doomed.has(id)),
         selectedVertex: null,
+        labelMenuOpen: false,
       })
     },
 
@@ -280,6 +394,8 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         selectedVertex: null,
         gestureActive: false,
         penPoints: [],
+        labelMenuOpen: false,
+        lastRefusal: null,
       })
     },
     newDocument: () => get().loadDocument(emptyDocument()),
@@ -298,5 +414,114 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     setPenPoints: (penPoints) => set({ penPoints }),
     cancelCurrent: () =>
       set({ cancelToken: get().cancelToken + 1, shapeMenuAt: null, selectedVertex: null }),
+
+    openLabelMenu: () => set({ labelMenuOpen: true }),
+    closeLabelMenu: () => set({ labelMenuOpen: false }),
+
+    addLabel: (label, assignTo) => {
+      const { doc } = get()
+      const labels = docLabels(doc)
+      const def: LabelDef = { ...label, name: label.name.trim(), id: newLabelId() }
+      if (def.footprint) def.footprint = recenter(def.footprint).footprint
+      const problem = labelNameProblem(def.name, labels) ?? labelProblem(def)
+      if (problem) {
+        refuse(problem)
+        return null
+      }
+      const ids = existing(doc, assignTo ?? [])
+      const next = {
+        ...withLabels(doc, [...labels, def]),
+        shapes: doc.shapes.map((sh) => (ids.includes(sh.id) ? applyLabel(sh, def) : sh)),
+      }
+      return commit(next, ids) ? def.id : null
+    },
+
+    updateLabel: (id, changes) => {
+      const { doc } = get()
+      const labels = docLabels(doc)
+      const label = labels.find((l) => l.id === id)
+      if (!label) return false
+      const def = withLabelChanges(label, changes)
+      const problem = labelNameProblem(def.name, labels, id) ?? labelProblem(def)
+      if (problem) return refuse(problem)
+      const wearers = doc.shapes.filter((sh) => sh.label === id).map((sh) => sh.id)
+      const next = {
+        ...withLabels(doc, labels.map((l) => (l.id === id ? def : l))),
+        shapes: doc.shapes.map((sh) => (sh.label === id ? applyLabel(sh, def) : sh)),
+      }
+      return commit(next, wearers)
+    },
+
+    redefineLabel: (id, shapeId) => {
+      const { doc } = get()
+      const labels = docLabels(doc)
+      const label = labels.find((l) => l.id === id)
+      const source = doc.shapes.find((sh) => sh.id === shapeId)
+      if (!label || !source || !isShapeLabel(label)) return false
+      const def: LabelDef = {
+        ...label,
+        footprint: source.footprint.map(([x, y]) => [x, y]),
+        height: source.height,
+      }
+      const problem = labelProblem(def)
+      if (problem) return refuse(problem)
+      const touched = doc.shapes
+        .filter((sh) => sh.label === id || sh.id === shapeId)
+        .map((sh) => sh.id)
+      const next = {
+        ...withLabels(doc, labels.map((l) => (l.id === id ? def : l))),
+        shapes: doc.shapes.map((sh) => (touched.includes(sh.id) ? applyLabel(sh, def) : sh)),
+      }
+      return commit(next, touched)
+    },
+
+    deleteLabel: (id) => {
+      const { doc } = get()
+      const labels = docLabels(doc)
+      const label = labels.find((l) => l.id === id)
+      if (!label) return
+      const count = doc.shapes.filter((sh) => sh.label === id).length
+      const next = {
+        ...withLabels(doc, labels.filter((l) => l.id !== id)),
+        shapes: doc.shapes.map((sh) => (sh.label === id ? withoutLabel(sh) : sh)),
+      }
+      if (commit(next, [])) {
+        get().showMessage(
+          `Removed label ${label.name} from ${count} ${count === 1 ? 'shape' : 'shapes'}.`,
+        )
+      }
+    },
+
+    assignLabel: (shapeIds, labelId) => {
+      const { doc } = get()
+      const ids = existing(doc, shapeIds)
+      const label = labelId === null ? null : docLabels(doc).find((l) => l.id === labelId)
+      if (label === undefined) return false
+      const next = {
+        ...doc,
+        shapes: doc.shapes.map((sh) => {
+          if (!ids.includes(sh.id)) return sh
+          return label ? applyLabel(sh, label) : withoutLabel(sh)
+        }),
+      }
+      return commit(next, ids)
+    },
+
+    setRoom: (shapeIds, on) => {
+      const { doc } = get()
+      const ids = existing(doc, shapeIds)
+      const next = {
+        ...doc,
+        shapes: doc.shapes.map((sh): Shape => {
+          if (!ids.includes(sh.id)) return sh
+          if (on) {
+            return { ...sh, role: 'room', room: sh.room ?? { wallThickness: DEFAULT_WALL_THICKNESS } }
+          }
+          const { room: _room, ...rest } = sh
+          return { ...rest, role: 'block' }
+        }),
+      }
+      return commit(next, ids)
+    },
   }
 })

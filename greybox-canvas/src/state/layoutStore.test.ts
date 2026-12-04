@@ -294,3 +294,263 @@ test('pen points live in the store and are dropped when the tool changes', () =>
   s().setTool('select')
   expect(s().penPoints).toEqual([])
 })
+
+// --- Labels and rooms ---
+
+const rectFp = (w: number, h: number): [number, number][] => [
+  [-w / 2, -h / 2],
+  [w / 2, -h / 2],
+  [w / 2, h / 2],
+  [-w / 2, h / 2],
+]
+const box = (w: number, h: number) => makeShape({ position: [0, 0], footprint: rectFp(w, h) })
+const labels = () => s().doc.labels ?? []
+const shapeById = (id: string) => s().doc.shapes.find((sh) => sh.id === id)!
+const TALL = { name: 'tall wall', height: 500 }
+
+test('addLabel makes a label and gives it to the shapes named', () => {
+  const id = s().addShape(sq())
+  const labelId = s().addLabel(TALL, [id])
+  expect(labelId).toMatch(/^l_/)
+  expect(labels()).toEqual([{ id: labelId, name: 'tall wall', height: 500 }])
+  expect(shapeById(id)).toMatchObject({ height: 500, label: labelId })
+})
+
+test('addLabel is one undo step', () => {
+  const id = s().addShape(sq())
+  s().addLabel(TALL, [id])
+  s().undo()
+  expect(labels()).toEqual([])
+  expect(shapeById(id).height).toBe(300)
+  expect(shapeById(id).label).toBeUndefined()
+})
+
+test('addLabel refuses a taken name', () => {
+  s().addLabel(TALL)
+  const before = s().doc
+  const steps = s().past.length
+  expect(s().addLabel({ name: 'Tall Wall', height: 1 })).toBeNull()
+  expect(s().doc).toBe(before)
+  expect(s().past.length).toBe(steps)
+  expect(s().message).toBe('There is already a label called Tall Wall.')
+})
+
+test('addLabel refuses a bad body', () => {
+  expect(s().addLabel({ name: 'x' })).toBeNull()
+  expect(labels()).toEqual([])
+})
+
+test('updateLabel rewrites every wearer', () => {
+  const a = s().addShape(sq())
+  const b = s().addShape(sq())
+  const labelId = s().addLabel(TALL, [a, b])!
+  expect(s().updateLabel(labelId, { height: 600 })).toBe(true)
+  expect(shapeById(a).height).toBe(600)
+  expect(shapeById(b).height).toBe(600)
+  expect(labels()[0].height).toBe(600)
+})
+
+test('undo after a label edit restores the label and the shapes together', () => {
+  const a = s().addShape(sq())
+  const b = s().addShape(sq())
+  const labelId = s().addLabel(TALL, [a, b])!
+  s().updateLabel(labelId, { height: 600 })
+  s().undo()
+  expect(labels()[0].height).toBe(500)
+  expect(shapeById(a).height).toBe(500)
+  expect(shapeById(b).height).toBe(500)
+})
+
+test('a label edit that would break one room changes nothing', () => {
+  const a = s().addShape(sq())
+  const b = s().addShape(sq())
+  const labelId = s().addLabel({ name: 'h', height: 300 }, [a, b])!
+  s().setRoom([a], true)
+  const before = s().doc
+  const steps = s().past.length
+  expect(s().updateLabel(labelId, { height: 40 })).toBe(false)
+  expect(s().doc).toBe(before)
+  expect(s().past.length).toBe(steps)
+  expect(s().message).toBe('A room must be taller than twice its wall thickness.')
+})
+
+test('updateLabel renames', () => {
+  const labelId = s().addLabel(TALL)!
+  s().addLabel({ name: 'other', height: 100 })
+  expect(s().updateLabel(labelId, { name: 'high' })).toBe(true)
+  expect(labels()[0].name).toBe('high')
+  expect(s().updateLabel(labelId, { name: 'Other' })).toBe(false)
+  expect(labels()[0].name).toBe('high')
+})
+
+test('a locked value cannot be changed on the shape', () => {
+  const id = s().addShape(sq())
+  s().addLabel(TALL, [id])
+  const before = s().doc
+  const steps = s().past.length
+  expect(s().updateShapes({ [id]: { height: 300 } })).toBe(false)
+  expect(s().doc).toBe(before)
+  expect(s().past.length).toBe(steps)
+  expect(s().message).toBe('Height comes from label tall wall. Remove the label to change it.')
+  expect(s().lastRefusal).toBe(s().message)
+})
+
+test('a locked shape can still move', () => {
+  const id = s().addShape(sq())
+  s().addLabel(TALL, [id])
+  expect(s().updateShapes({ [id]: { position: [5, 5] } })).toBe(true)
+  expect(shapeById(id).position).toEqual([5, 5])
+  expect(s().lastRefusal).toBeNull()
+})
+
+test('setFootprint is refused on a shape label wearer', () => {
+  const id = s().addShape(sq())
+  s().addLabel({ name: 'pillar', footprint: rectFp(100, 100), height: 300 }, [id])
+  const before = s().doc
+  const steps = s().past.length
+  expect(s().setFootprint(id, rectFp(100, 80))).toBe(false)
+  expect(s().doc).toBe(before)
+  expect(s().past.length).toBe(steps)
+  expect(s().lastRefusal).toBe('Outline comes from label pillar. Remove the label to edit it.')
+})
+
+test('a refused polygon leaves no refusal reason', () => {
+  const id = s().addShape(sq())
+  expect(s().setFootprint(id, [[0, 0], [1, 1]])).toBe(false)
+  expect(s().lastRefusal).toBeNull()
+})
+
+test('setRoom hollows a shape', () => {
+  const id = s().addShape(sq())
+  expect(s().setRoom([id], true)).toBe(true)
+  expect(shapeById(id).role).toBe('room')
+  expect(shapeById(id).room).toEqual({ wallThickness: 20 })
+})
+
+test('setRoom off makes a block again', () => {
+  const id = s().addShape(sq())
+  s().setRoom([id], true)
+  expect(s().setRoom([id], false)).toBe(true)
+  expect(shapeById(id).role).toBe('block')
+  expect(shapeById(id).room).toBeUndefined()
+  expect('room' in shapeById(id)).toBe(false)
+})
+
+test('setRoom is all or nothing', () => {
+  const a = s().addShape(box(100, 100))
+  const b = s().addShape(box(100, 30))
+  expect(s().setRoom([a, b], true)).toBe(false)
+  expect(shapeById(a).role).toBe('block')
+  expect(shapeById(b).role).toBe('block')
+  expect(s().message).toBe('Walls are too thick for this shape.')
+})
+
+test('wall thickness goes through the same check', () => {
+  const id = s().addShape(box(100, 100))
+  s().setRoom([id], true)
+  expect(s().updateShapes({ [id]: { room: { wallThickness: 60 } } })).toBe(false)
+  expect(shapeById(id).room).toEqual({ wallThickness: 20 })
+  expect(s().updateShapes({ [id]: { room: { wallThickness: 30 } } })).toBe(true)
+  expect(shapeById(id).room).toEqual({ wallThickness: 30 })
+})
+
+test('a room cannot be resized below its walls', () => {
+  const id = s().addShape(box(100, 100))
+  s().setRoom([id], true)
+  expect(s().updateShapes({ [id]: { footprint: rectFp(100, 30) } })).toBe(false)
+  expect(shapeById(id).footprint).toEqual(rectFp(100, 100))
+})
+
+test('a transient refusal shows no message but records the reason', () => {
+  const id = s().addShape(box(100, 100))
+  s().setRoom([id], true)
+  s().showMessage('untouched')
+  expect(s().updateShapes({ [id]: { footprint: rectFp(100, 30) } }, { transient: true })).toBe(false)
+  expect(s().message).toBe('untouched')
+  expect(s().lastRefusal).toBe('Walls are too thick for this shape.')
+})
+
+test('assignLabel swaps and removes', () => {
+  const id = s().addShape(sq())
+  s().addLabel(TALL, [id])
+  const b = s().addLabel({ name: 'short', height: 100 })!
+  expect(s().assignLabel([id], b)).toBe(true)
+  expect(shapeById(id)).toMatchObject({ label: b, height: 100 })
+  expect(s().assignLabel([id], null)).toBe(true)
+  expect(shapeById(id).label).toBeUndefined()
+  expect('label' in shapeById(id)).toBe(false)
+  expect(shapeById(id).height).toBe(100)
+})
+
+test('assignLabel is all or nothing', () => {
+  const a = s().addShape(sq())
+  const b = s().addShape(sq())
+  s().setRoom([b], true)
+  const low = s().addLabel({ name: 'low', height: 30 })!
+  expect(s().assignLabel([a, b], low)).toBe(false)
+  expect(shapeById(a).label).toBeUndefined()
+  expect(shapeById(a).height).toBe(300)
+  expect(shapeById(b).label).toBeUndefined()
+})
+
+test('deleteLabel frees its wearers', () => {
+  const a = s().addShape(sq())
+  const b = s().addShape(sq())
+  const labelId = s().addLabel(TALL, [a, b])!
+  s().deleteLabel(labelId)
+  expect(labels()).toEqual([])
+  expect('labels' in s().doc).toBe(false)
+  expect(shapeById(a).label).toBeUndefined()
+  expect(shapeById(a).height).toBe(500)
+  expect(s().message).toBe('Removed label tall wall from 2 shapes.')
+  s().undo()
+  expect(labels()).toHaveLength(1)
+  expect(shapeById(a).label).toBe(labelId)
+  expect(shapeById(b).label).toBe(labelId)
+})
+
+test("redefineLabel takes a shape's outline", () => {
+  const a = s().addShape(box(100, 100))
+  const b = s().addShape(box(200, 50))
+  const pillar = s().addLabel({ name: 'pillar', footprint: rectFp(100, 100), height: 300 }, [a])!
+  expect(s().redefineLabel(pillar, b)).toBe(true)
+  expect(labels()[0].footprint).toEqual(rectFp(200, 50))
+  expect(shapeById(b).label).toBe(pillar)
+  expect(shapeById(a).footprint).toEqual(rectFp(200, 50))
+})
+
+test('redefineLabel refuses a measurement label', () => {
+  const a = s().addShape(box(100, 100))
+  const tall = s().addLabel(TALL)!
+  expect(s().redefineLabel(tall, a)).toBe(false)
+})
+
+test('duplicate keeps label and room', () => {
+  const id = s().addShape(sq())
+  const labelId = s().addLabel(TALL, [id])
+  s().setRoom([id], true)
+  const [copy] = s().duplicateShapes([id])
+  expect(shapeById(copy).label).toBe(labelId)
+  expect(shapeById(copy).room).toEqual({ wallThickness: 20 })
+  expect(shapeById(copy).role).toBe('room')
+})
+
+test('label menu flag', () => {
+  s().addShape(sq())
+  s().openLabelMenu()
+  expect(s().labelMenuOpen).toBe(true)
+  s().closeLabelMenu()
+  expect(s().labelMenuOpen).toBe(false)
+  s().openLabelMenu()
+  s().select([])
+  expect(s().labelMenuOpen).toBe(false)
+  s().openLabelMenu()
+  s().newDocument()
+  expect(s().labelMenuOpen).toBe(false)
+})
+
+test('unlabelled blocks are unaffected', () => {
+  const id = s().addShape(sq())
+  expect(s().updateShapes({ [id]: { height: 10 } })).toBe(true)
+  expect(shapeById(id).height).toBe(10)
+})
