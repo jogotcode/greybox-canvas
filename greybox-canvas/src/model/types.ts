@@ -1,15 +1,42 @@
 /** A point or vector in centimeters: [x, y]. Canvas +x is Unreal +X, canvas +y (down) is Unreal +Y. */
 export type Vec2 = [number, number]
 
-/** What a shape is in the level. Feature one only writes 'block'; readers must accept other values. */
-export type Role = 'block' | (string & {})
+/** What a shape is in the level: a solid block, or a room hollowed into walls, floor and ceiling. */
+export type Role = 'block' | 'room' | (string & {})
 
 export type Tool = 'select' | 'shape' | 'pen' | 'editPoints'
+
+/**
+ * A user label. With a footprint it is a shape label: wearers take that outline and height.
+ * Without one it is a measurement label: wearers take whichever of width, depth and height it has.
+ */
+export interface LabelDef {
+  id: string
+  name: string
+  /** Shape labels only. Closed polygon in local cm, centred on its bounding-box centre. */
+  footprint?: Vec2[]
+  /** Measurement labels only. */
+  width?: number
+  /** Measurement labels only. */
+  depth?: number
+  height?: number
+  /** Fields this editor does not understand, preserved through import and export. */
+  extra?: Record<string, unknown>
+}
+
+export interface RoomSettings {
+  /** How far the walls grow inward from the outline, in cm. Floor and ceiling are as thick. */
+  wallThickness: number
+}
 
 export interface Shape {
   id: string
   name?: string
   role: Role
+  /** Present while role is 'room'. */
+  room?: RoomSettings
+  /** Id of the user label this shape wears, if any. */
+  label?: string
   /** World position of the footprint's local origin, in cm. */
   position: Vec2
   /** Degrees, positive clockwise on screen (positive yaw in Unreal). */
@@ -28,12 +55,15 @@ export interface Shape {
 export interface LayoutDocument {
   gridSize: number
   shapes: Shape[]
+  /** User labels. Left out when there are none; read it through docLabels. */
+  labels?: LabelDef[]
   extra?: Record<string, unknown>
 }
 
 export const DEFAULT_HEIGHT = 300
 export const DEFAULT_ELEVATION = 0
 export const DEFAULT_SIZE = 100
+export const DEFAULT_WALL_THICKNESS = 20
 export const DEFAULT_COLOR = '#8fa3bf'
 export const COLOR_PALETTE: string[] = [
   DEFAULT_COLOR,
@@ -45,3 +75,5 @@ export const COLOR_PALETTE: string[] = [
 ]
 
 export const emptyDocument = (): LayoutDocument => ({ gridSize: 100, shapes: [] })
+
+export const docLabels = (doc: LayoutDocument): LabelDef[] => doc.labels ?? []
