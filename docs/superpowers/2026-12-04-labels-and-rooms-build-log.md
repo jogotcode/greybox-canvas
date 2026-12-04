@@ -1,0 +1,54 @@
+# Labels and Rooms: build log
+
+The executor's ledger for `docs/superpowers/plans/2026-12-04-labels-and-rooms.md`: every task result, every `Ruling:` (a decision made on the user's behalf, with its cost if wrong) and every `minor (deferred)` finding from the final review.
+
+```
+# SDD ledger — plan: docs/superpowers/plans/2026-12-04-labels-and-rooms.md
+Spec: docs/superpowers/specs/2026-12-04-labels-and-rooms-design.md (read)
+Pre-flight: T1->T2 types (LabelDef, Shape.label, Shape.room), roomProblem(footprint,height,t), isRoom: consistent.
+Pre-flight: T2->T3 shapeProblem, applyLabel, withLabelChanges, labelFromShape, LabelChanges: consistent.
+Pre-flight: T2->T4 syncShapes, shapeProblem, labelProblem, labelNameProblem: consistent.
+Pre-flight: T3->T5 setFootprint returns false for two reasons (bad polygon, shape problem) but T5 step 4 needs to tell them apart. Ruling: store gains `lastRefusal: string | null`, reset on every updateShapes/setFootprint call and set to the shapeProblem message when that is why it refused; callers show `lastRefusal ?? their own generic text` — smallest change that lets the tool name the label — cost if wrong: one extra store field.
+Task 1: complete (commits 0de0adb..7ee35a3, tests: npx vitest run src/model/room.test.ts →    Duration  102ms (import 35%, transform 32%, tests 18%, worker 14%, environment 1%))
+Task 2: complete (commits 7ee35a3..f50ce2a, tests: npx vitest run src/model/labels.test.ts →    Duration  127ms (transform 38%, import 36%, tests 16%, worker 10%, environment 1%))
+Task 3: complete (commits f50ce2a..5b8930a, tests: npm test →    Duration  306ms (import 43%, tests 22%, transform 19%, worker 16%, environment 1%))
+Task 4: complete (commits 5b8930a..caa1983, tests: npx vitest run src/model/layoutFile.test.ts src/state/persistence.test.ts →    Duration  214ms (transform 39%, import 36%, tests 15%, worker 9%))
+Task 3: Ruling: setFootprint never shows a message itself; it records lastRefusal and its callers show `lastRefusal ?? generic text` — its two callers already showed their own text on false, so this avoids two messages — cost if wrong: a new caller that forgets to show anything fails silently.
+Task 5: Ruling: the caption is passed through DimensionLabel's existing `text` prop instead of a new `caption` prop — the prop already did exactly this — cost if wrong: none, same output.
+Task 5: Ruling: Edit Points on a shape whose label sets width or depth says "Label X sets the size of this shape. Remove the label to edit its points." (new editPointsProblem, tested) — the plan's table had no wording for this case and the Width/Depth sentences read wrongly for a point edit — cost if wrong: wording only.
+Task 5: Ruling: a press on a selected room's floor where a smaller room stands selects the smaller room and cancels the drag — otherwise a room inside a selected room could not be picked by its floor — cost if wrong: a drag of a selected outer room cannot start on top of an inner room's floor.
+Task 5: Browser check passed: room drawing, block inside selected room clickable, floor click selects, floor drag on unselected room box-selects contents only, wall drag moves, selected-floor drag moves, nested room pick, right-click floor opens menu, locked wearer has no resize handles or point handles, refused resize restores the node. Note: the preview pane runs hidden, so requestAnimationFrame stalls between automated actions; a press sent in the same frame as a selection change sees the old hit regions. Not reproducible with a human-speed gap.
+Task 5: complete (commits caa1983..c5a1305, tests: npm test →    Duration  315ms (import 42%, tests 24%, transform 17%, worker 16%, environment 1%))
+Task 6: Ruling: added labelSummary (tested) so each row of the pop-out shows what the label holds — the plan did not say what a row shows beyond its name, and two labels are hard to tell apart without it — cost if wrong: display only.
+Task 6: Ruling: a typed label measurement below 1 is raised to 1 rather than refused, as the side panel's number boxes already do — keeps one rule for typed numbers — cost if wrong: typing 0 into a label's height by mistake sets every wearer to 1 cm (one undo restores it).
+Task 6: Ruling: the pop-out stays open after each action — several actions in a row are the common case (make a label, then give it to more shapes) — cost if wrong: one extra Escape or click to close.
+Task 6: Browser check passed through the real UI: made measurement label from the pop-out, assigned to a 3-shape selection, edited to 500 (all four wearers changed), undo and redo, shape label from a hexagon, given to a square (became the hexagon), redefined from an octagon (all three became octagons), Room on, label on a room, read-only locked height with "from tall wall", wall thickness refused at 250 (field went back to 20) and accepted at 40, chip removes label, delete label and undo, L opens, Escape and outside click close with the selection kept, labels survive a reload.
+Task 6: complete (commits c5a1305..227635f, tests: npm test →    Duration  306ms (import 45%, tests 23%, transform 17%, worker 15%, environment 1%))
+Task 7: Browser check passed: Export pressed in the UI with the download captured in the page; file is version 2 with labels, label links and room settings; parsing it and loading it into a new layout re-serializes to the identical text.
+Task 7: complete (commits 227635f..aab82a4, tests: npm test →    Duration  321ms (import 45%, tests 23%, transform 17%, worker 14%, environment 1%))
+Task 5: Ruling: the room floor tint is 0.2 opacity, not the plan's 0.18 — the spec leaves the look to the builder and 0.2 read slightly better against the grid — cost if wrong: appearance only.
+Final review: fresh reviewer on the most capable model, whole branch 491c2f2..aab82a4. No Critical, 2 Important, 9 Minor. It also fuzzed insetPolygon (about 345,000 accepted outlines) and the store (36,000 random operations) and found no broken shape.
+Final: fixed "a typed label edit is dropped when the pop-out is closed by clicking outside" (Important 1) — no component test harness exists, so verified in the browser: before the fix typing 650 and clicking outside left the label at 500; after it the label and all five wearers are 650 as one undo step. EditField now applies pending text on unmount through a shared useOnUnmount hook. Suite 228/228.
+Final: fixed "the store accepts wall thicknesses the importer rejects" (Important 2) — "a room needs a wall thickness of at least 1 cm", "the store refuses a wall thickness under 1 cm", "rejects a wall thickness under 1 cm" RED→GREEN, suite 228/228. shapeProblem now refuses a room with no room object or a thickness that is not a number of at least 1.
+Final: re-graded Minor 1 to Important and fixed "the pop-out flag survives an undo that empties the selection, so the pop-out reappears by itself later and swallows an Escape" — "an undo that empties the selection closes the Labels pop-out", "a redo that leaves nothing selected closes the Labels pop-out" RED→GREEN, suite 228/228.
+Final: re-graded Minor 6 to Important and fixed "Backspace, Delete, arrows and tool keys reach the shapes behind the open pop-out" — a destructive key acting behind a panel the user is working in — "with the Labels pop-out open, keys that change the layout do nothing" RED→GREEN, with "undo and redo still work with the Labels pop-out open" as a guard, suite 228/228. Also confirmed in the browser.
+Final: minor (deferred): a selection box with all four corners on the floor of a concave (U-shaped) room that spans its notch crosses walls but does not pick the room.
+Final: minor (deferred): unknown fields inside a shape's `room` object are dropped on import and when the wall thickness is typed. Must be handled when the floors and ceilings feature puts its settings there.
+Final: minor (deferred): giving a shape a width or depth label while a point is picked in Edit Points leaves that hidden point picked; Delete then removes it with no message if the width is unchanged.
+Final: minor (deferred): Escape does nothing while typing in the two new-label name boxes.
+Final: minor (deferred): the nested-room press rule applies to any press on a room, so pressing an unselected room's wall where a smaller room overlaps it selects the smaller room instead of dragging; and Edit Points has no matching rule, so a room inside the selected room cannot be picked by its floor there.
+Final: minor (deferred): a label measurement under 1 is raised to 1 when edited but refused when creating; and if the raised value equals the current one the box keeps showing what was typed.
+Final: minor (deferred): a shape label with no height in an imported file is rejected with the "at least 1 cm" message rather than one about the missing height.
+Final: minor (deferred): a blank or non-numeric box on a shape label goes back to its old value with no message.
+Final: minor (deferred): updateLabel with a negative width on a shape label mirrors its outline at store level (the UI cannot send one).
+Final: minor (deferred): newLabelId duplicates newShapeId; ShapeNode builds new draw functions on every render; setFootprint shows no message while updateShapes does.
+Final: minor (deferred): the pop-out does not move or trap keyboard focus.
+Final: Ruling: float differences under 1e-9 when a file is re-saved after import — stands, it is feature one's recentring and far below anything Unreal would see — cost if wrong: none visible.
+Final: Ruling: an unreadable autosave loads as an empty layout that the next edit overwrites — stands as feature one's design and already on its deferred list; the wall-thickness fix closes the one way this branch could have produced such a file — cost if wrong: a layout lost if some other path ever writes an invalid file.
+Final: Ruling: a custom role is lost when Room is turned on and then off — stands, the editor writes only block and room — cost if wrong: a hand-written role is replaced by block.
+Final: Ruling: Delete in Edit Points with no point picked deletes the shape, and a refused point drag is abandoned whole — stand, both are feature one rules — cost if wrong: none new.
+Final: Ruling: `room: null` or `room: {}` on a room in a file is rejected rather than given the default — stands, the message names the field and only a missing object is defaulted — cost if wrong: a hand-edited file needs one fix.
+Final: Ruling: a wall thickness between 0 and 1 on import — now rejected, by the Important 2 fix, so the 1 cm minimum is the same everywhere — cost if wrong: a hand-written 0.5 cm wall must be changed to 1.
+Final: Ruling: typed numbers such as "1e3" are accepted — stands, existing behaviour of every number box — cost if wrong: none.
+Final: Ruling: redraw cost with very many rooms, and the bundle size warning — not judged; performance with large layouts remains unverified, as after feature one.
+```
