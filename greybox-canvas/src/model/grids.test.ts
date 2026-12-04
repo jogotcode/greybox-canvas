@@ -8,6 +8,7 @@ import {
   baseGridOf,
   dimmedShapes,
   gridById,
+  gridChoices,
   gridHeightProblem,
   gridIdOf,
   gridNameProblem,
@@ -19,6 +20,7 @@ import {
   roundHeight,
   settleTopGrids,
   stepTarget,
+  supportName,
   topGridName,
   topOf,
   withActiveGrid,
@@ -450,4 +452,40 @@ test('removing a relative grid leaves its shape and falls to its base', () => {
 test('a new grid defaults to a storey above the highest plain grid, ignoring top grids', () => {
   expect(defaultNewHeight([top])).toBe(300)
   expect(defaultNewHeight([l1, { ...top, height: 750 }])).toBe(600)
+})
+
+// --- Relative grids in the object's properties ---
+
+test('the dropdown offers world grids and relative grids apart', () => {
+  const out = gridChoices(doc([crate, shape({ id: 'x' })], WITH_TOP), ['x'])
+  expect(out.world.map((g) => g.name)).toEqual(['Roof', 'Level 1', 'Ground', 'Basement'])
+  expect(out.relative.map((g) => g.id)).toEqual(['g_t'])
+})
+
+test('a shape is not offered its own top', () => {
+  expect(gridChoices(doc([crate], WITH_TOP), ['crate']).relative).toEqual([])
+})
+
+test('a shape is not offered a grid built up from it', () => {
+  const layout = chain([onA, onB])
+  expect(gridChoices(layout, ['A']).relative).toEqual([])
+  expect(gridChoices(layout, ['C']).relative.map((g) => g.id)).toEqual(['g_bb', 'g_a'])
+})
+
+test('one looping shape in the selection hides the grid for all', () => {
+  const layout = doc([crate, shape({ id: 'x' })], WITH_TOP)
+  expect(gridChoices(layout, ['crate', 'x']).relative).toEqual([])
+})
+
+test('relative grids come highest first', () => {
+  const tall = shape({ id: 'tall', height: 400 })
+  const onTall: GridDef = { id: 'g_tall', name: 'Top of tall', height: 400, on: 'tall' }
+  const out = gridChoices(doc([crate, tall, shape({ id: 'x' })], [top, onTall]), ['x'])
+  expect(out.relative.map((g) => g.id)).toEqual(['g_tall', 'g_t'])
+})
+
+test('names the shape a relative grid is on', () => {
+  expect(supportName(doc([crate], WITH_TOP), top)).toBe('Crate')
+  expect(supportName(doc([shape({ id: 'crate' })], WITH_TOP), top)).toBe('a shape')
+  expect(supportName(doc([crate], WITH_TOP), l1)).toBeUndefined()
 })

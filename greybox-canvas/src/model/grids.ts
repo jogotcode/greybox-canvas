@@ -348,3 +348,27 @@ export function settleTopGrids(doc: LayoutDocument): { doc: LayoutDocument; deta
   }
   return { doc: current, detached }
 }
+
+/** What to call the shape a relative grid is built on. Undefined for a plain grid. */
+export function supportName(doc: LayoutDocument, grid: GridDef): string | undefined {
+  if (grid.on === undefined) return undefined
+  const name = doc.shapes.find((sh) => sh.id === grid.on)?.name?.trim()
+  return name || 'a shape'
+}
+
+/**
+ * The grids some shapes can be moved to, in two groups that are shown apart: the world grids
+ * (Ground and the typed ones), then the relative grids, each highest first. A relative grid that
+ * would be refused, because one of the shapes would end up standing on its own top, is left out.
+ */
+export function gridChoices(
+  doc: LayoutDocument,
+  shapeIds: string[],
+): { world: GridDef[]; relative: GridDef[] } {
+  return {
+    world: plainGrids(doc),
+    relative: allGrids(doc).filter(
+      (grid) => isRelative(grid) && !shapeIds.some((id) => wouldLoop(doc, id, grid.id)),
+    ),
+  }
+}
