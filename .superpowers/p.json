@@ -1,0 +1,3 @@
+[["      y={world.min[1] - 10 * k}","      y={world.max[1] + 10 * k}"],
+["pointerDirection=\"down\"","pointerDirection=\"up\""],
+["/** A small tag above a shape showing its size in cm. */","/** A small tag below a shape showing its size in cm. It sits below so it never covers the rotate handle. */"]]

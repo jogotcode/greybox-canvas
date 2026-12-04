@@ -1,0 +1,4 @@
+[["import { GridLayer } from './GridLayer'\n","import { GridLayer } from './GridLayer'\nimport { SelectTool } from './SelectTool'\nimport { ShapeNode } from './ShapeNode'\n"],
+["  const tool = useLayoutStore((s) => s.tool)\n","  const tool = useLayoutStore((s) => s.tool)\n  const shapes = useLayoutStore((s) => s.doc.shapes)\n  const selection = useLayoutStore((s) => s.selection)\n"],
+["  void toolProps\n",""],
+["        <Layer>{/* shapes */}</Layer>\n        <Layer>{/* active tool */}</Layer>\n","        <Layer>\n          {shapes.map((shape) => (\n            <ShapeNode\n              key={shape.id}\n              shape={shape}\n              selected={selection.includes(shape.id)}\n              draggable={tool === 'select' && !spaceHeld}\n            />\n          ))}\n        </Layer>\n        <Layer>{tool === 'select' && <SelectTool {...toolProps} />}</Layer>\n"]]

@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Layer, Stage } from 'react-konva'
 import { useLayoutStore } from '../state/layoutStore'
 import { GridLayer } from './GridLayer'
+import { SelectTool } from './SelectTool'
+import { ShapeNode } from './ShapeNode'
 import type { ToolProps } from './toolProps'
 import { INITIAL_SCALE, screenToWorld, zoomAt } from './viewport'
 import type { Viewport } from './viewport'
@@ -22,6 +24,8 @@ export function Canvas() {
 
   const gridSize = useLayoutStore((s) => s.doc.gridSize)
   const tool = useLayoutStore((s) => s.tool)
+  const shapes = useLayoutStore((s) => s.doc.shapes)
+  const selection = useLayoutStore((s) => s.selection)
   const setCursorWorld = useLayoutStore((s) => s.setCursorWorld)
 
   // Keep the stage the same size as its container.
@@ -102,7 +106,6 @@ export function Canvas() {
   }
 
   const toolProps: ToolProps = { stageRef, scale: viewport.scale, spaceHeld }
-  void toolProps
 
   const cursor = panning ? 'grabbing' : spaceHeld ? 'grab' : tool === 'select' ? 'default' : 'crosshair'
 
@@ -122,8 +125,17 @@ export function Canvas() {
         onMouseLeave={() => setCursorWorld(null)}
       >
         <GridLayer viewport={viewport} width={size.width} height={size.height} gridSize={gridSize} />
-        <Layer>{/* shapes */}</Layer>
-        <Layer>{/* active tool */}</Layer>
+        <Layer>
+          {shapes.map((shape) => (
+            <ShapeNode
+              key={shape.id}
+              shape={shape}
+              selected={selection.includes(shape.id)}
+              draggable={tool === 'select' && !spaceHeld}
+            />
+          ))}
+        </Layer>
+        <Layer>{tool === 'select' && <SelectTool {...toolProps} />}</Layer>
       </Stage>
     </div>
   )

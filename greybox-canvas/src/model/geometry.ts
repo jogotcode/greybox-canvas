@@ -169,3 +169,23 @@ export function nearestEdgeIndex(points: Vec2[], p: Vec2): number {
   }
   return best
 }
+
+/**
+ * Stretches a footprint about its bounding-box centre so the box becomes exactly width x height.
+ * Vertices on the edge of the box land exactly on the new edge, with no floating-point drift.
+ * An axis with no extent is left alone.
+ */
+export function resizeFootprint(points: Vec2[], width: number, height: number): Vec2[] {
+  const b = bounds(points)
+  const axis = (v: number, min: number, max: number, center: number, size: number) => {
+    const extent = max - min
+    if (extent === 0) return v
+    if (v === min) return center - size / 2
+    if (v === max) return center + size / 2
+    return center + (v - center) * (size / extent)
+  }
+  return points.map(([x, y]) => [
+    axis(x, b.min[0], b.max[0], b.center[0], width),
+    axis(y, b.min[1], b.max[1], b.center[1], height),
+  ])
+}

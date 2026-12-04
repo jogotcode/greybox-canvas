@@ -7,6 +7,7 @@ import {
   nearestEdgeIndex,
   normalizeClockwise,
   recenter,
+  resizeFootprint,
   rotatePoint,
   signedArea,
   toWorld,
@@ -131,4 +132,41 @@ test('bakeScale clamps to minSize and never mirrors', () => {
 test('nearestEdgeIndex', () => {
   expect(nearestEdgeIndex(sq, [0, -60])).toBe(0)
   expect(nearestEdgeIndex(sq, [-60, 0])).toBe(3)
+})
+
+test('resizeFootprint sets exact dimensions and keeps vertex order', () => {
+  expect(resizeFootprint(sq, 300, 20)).toEqual([
+    [-150, -10],
+    [150, -10],
+    [150, 10],
+    [-150, 10],
+  ])
+})
+
+test('resizeFootprint puts edge vertices exactly on the new edge', () => {
+  // 400/300 is not exact in floating point; edge coordinates must still be exactly ±200.
+  const wide: Vec2[] = [
+    [-150, -50],
+    [0, -20],
+    [150, -50],
+    [150, 50],
+    [-150, 50],
+  ]
+  const out = resizeFootprint(wide, 400, 100)
+  expect(out[0]).toEqual([-200, -50])
+  expect(out[2]).toEqual([200, -50])
+  expect(out[1]).toEqual([0, -20])
+})
+
+test('resizeFootprint leaves a zero-width footprint alone on that axis', () => {
+  const line: Vec2[] = [
+    [0, -50],
+    [0, 0],
+    [0, 50],
+  ]
+  expect(resizeFootprint(line, 100, 200)).toEqual([
+    [0, -100],
+    [0, 0],
+    [0, 100],
+  ])
 })

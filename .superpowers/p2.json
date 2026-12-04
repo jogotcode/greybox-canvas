@@ -1,0 +1,2 @@
+[["import { useAutosave } from './state/useAutosave'\n","import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts'\nimport { useAutosave } from './state/useAutosave'\n"],
+["  useAutosave()\n","  useAutosave()\n  useKeyboardShortcuts()\n"]]
