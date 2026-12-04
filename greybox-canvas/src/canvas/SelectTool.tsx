@@ -6,6 +6,7 @@ import { useAltKey } from '../hooks/useAltKey'
 import { useOnCancel } from '../hooks/useOnCancel'
 import { formatCm } from '../model/format'
 import { bakeScale, bounds, isAxisAlignedRect, toWorld } from '../model/geometry'
+import { activeShapes } from '../model/grids'
 import { labelOf, locksFor, shapeCaption } from '../model/labels'
 import { boxSelects, isRoom, roomAt } from '../model/room'
 import { ROTATION_STEP, roundFree, snapPoint } from '../model/snap'
@@ -107,7 +108,8 @@ export function SelectTool({ stageRef, scale, spaceHeld }: ToolProps) {
       // under the pointer, the press is meant for the smaller room.
       const pressed = store().doc.shapes.find((sh) => sh.id === id)
       const pointer = pointerWorld(stage)
-      const top = pressed && isRoom(pressed) && pointer ? roomAt(store().doc.shapes, pointer) : undefined
+      const top =
+        pressed && isRoom(pressed) && pointer ? roomAt(activeShapes(store().doc), pointer) : undefined
       if (top && top.id !== id) {
         target.stopDrag()
         store().select(
@@ -147,7 +149,7 @@ export function SelectTool({ stageRef, scale, spaceHeld }: ToolProps) {
         const before = additive ? store().selection : []
         if (isClick) {
           // A click on the floor of a room selects the room; on bare canvas it clears.
-          const room = roomAt(store().doc.shapes, start)
+          const room = roomAt(activeShapes(store().doc), start)
           if (room) {
             store().select(
               additive
@@ -162,8 +164,9 @@ export function SelectTool({ stageRef, scale, spaceHeld }: ToolProps) {
           return
         }
         const box = bounds([start, end])
-        const hit = store()
-          .doc.shapes.filter((sh) => boxSelects(sh, box))
+        // Only the active grid's shapes can be boxed; dimmed and hidden ones are left alone.
+        const hit = activeShapes(store().doc)
+          .filter((sh) => boxSelects(sh, box))
           .map((sh) => sh.id)
         store().select([...new Set([...before, ...hit])])
       }

@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react'
 import { Circle } from 'react-konva'
 import { useOnCancel } from '../hooks/useOnCancel'
 import { distanceToSegment, nearestEdgeIndex, toLocal, toWorld } from '../model/geometry'
+import { activeShapes } from '../model/grids'
 import { editPointsProblem } from '../model/labels'
 import { roomAt } from '../model/room'
 import { maybeSnapPoint } from '../model/snap'
@@ -53,7 +54,7 @@ export function EditPointsTool({ stageRef, scale, spaceHeld }: ToolProps) {
       if (target === stage) {
         // The floor of an unselected room lets presses through; such a press picks the room.
         const pointer = pointerWorld(stage)
-        const room = pointer ? roomAt(store().doc.shapes, pointer) : undefined
+        const room = pointer ? roomAt(activeShapes(store().doc), pointer) : undefined
         pick(room ? room.id : null)
         return
       }

@@ -8,8 +8,12 @@ interface ShapeNodeProps {
   shape: Shape
   selected: boolean
   draggable: boolean
+  /** True for a shape on the grid below the active one: shown faintly, and not touchable. */
+  dimmed?: boolean
 }
 
+/** How visible a dimmed shape is next to a normal one. */
+const DIMMED = 0.3
 /** How strongly a room's floor is tinted with the room's color. */
 const FLOOR_OPACITY = 0.2
 
@@ -23,7 +27,7 @@ const trace = (ctx: Context, points: Vec2[]) => {
  * One shape, drawn in its own local space and placed by position and rotation. A block is a
  * filled polygon. A room is its walls, with the floor inside shown as a light tint.
  */
-export function ShapeNode({ shape, selected, draggable }: ShapeNodeProps) {
+export function ShapeNode({ shape, selected, draggable, dimmed = false }: ShapeNodeProps) {
   const inner = roomInner(shape)
   const outer = shape.footprint
   // Winding the inside the opposite way to the outside makes it a hole in the fill.
@@ -63,20 +67,23 @@ export function ShapeNode({ shape, selected, draggable }: ShapeNodeProps) {
 
   return (
     <Line
-      id={shape.id}
-      name="shape"
+      // A dimmed shape carries no id or "shape" name and does not listen, so no tool can find
+      // it and every press passes through it to the canvas.
+      id={dimmed ? undefined : shape.id}
+      name={dimmed ? 'dimmed' : 'shape'}
+      listening={!dimmed}
       x={shape.position[0]}
       y={shape.position[1]}
       rotation={shape.rotation}
       points={shape.footprint.flat()}
       closed
       fill={shape.color}
-      opacity={0.9}
+      opacity={dimmed ? 0.9 * DIMMED : 0.9}
       stroke={selected ? '#ffd166' : '#f2f6fb'}
-      strokeWidth={selected ? 2 : 1.25}
+      strokeWidth={selected ? 2 : dimmed ? 0.75 : 1.25}
       strokeScaleEnabled={false}
       lineJoin="round"
-      draggable={draggable}
+      draggable={draggable && !dimmed}
       {...room}
     />
   )
