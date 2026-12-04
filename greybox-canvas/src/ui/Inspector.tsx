@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { bounds } from '../model/geometry'
+import { labelOf, locksFor } from '../model/labels'
+import { isRoom } from '../model/room'
 import { resizeFromCorner } from '../model/transform'
-import { COLOR_PALETTE } from '../model/types'
-import type { Shape } from '../model/types'
+import { COLOR_PALETTE, DEFAULT_WALL_THICKNESS } from '../model/types'
+import type { LabelDef, Shape } from '../model/types'
 import { formatCm } from '../model/format'
 import { useLayoutStore } from '../state/layoutStore'
+import { LabelSection } from './LabelSection'
 import { fieldCommit } from './numberField'
+
+const NO_LABELS: LabelDef[] = []
 
 /**
  * Runs the callback when the component goes away. A field uses it to apply text that was typed
@@ -25,14 +30,17 @@ interface NumberFieldProps {
   value: number
   /** Smallest value allowed; smaller entries are raised to it. */
   min?: number
-  onCommit(value: number): void
+  /** Name of the label that sets this value. The box is then read-only. */
+  lockedBy?: string
+  /** Applies the value. Returning false means it was refused, and the box goes back. */
+  onCommit(value: number): boolean
 }
 
 /**
  * A number box that applies on Enter or when it loses focus, and reverts on Escape or bad input.
  * Give it a key that changes with the value so it starts afresh when the shape changes.
  */
-function NumberField({ label, unit, value, min, onCommit }: NumberFieldProps) {
+function NumberField({ label, unit, value, min, lockedBy, onCommit }: NumberFieldProps) {
   const [text, setText] = useState(formatCm(value))
   // Set by Escape so the blur it causes does not apply the text being abandoned.
   const reverting = useRef(false)
@@ -49,13 +57,24 @@ function NumberField({ label, unit, value, min, onCommit }: NumberFieldProps) {
       return
     }
     setText(formatCm(parsed))
-    onCommit(parsed)
+    if (!onCommit(parsed)) setText(formatCm(value))
   }
 
   useOnUnmount(() => {
     const parsed = fieldCommit(text, value, min)
     if (parsed !== null) onCommit(parsed)
   })
+
+  if (lockedBy !== undefined) {
+    return (
+      <label className="field locked" title={`Set by label ${lockedBy}. Remove the label to change it.`}>
+        <span>{label}</span>
+        <input type="text" value={formatCm(value)} readOnly aria-readonly="true" />
+        <span className="unit">{unit}</span>
+        <span className="from">from {lockedBy}</span>
+      </label>
+    )
+  }
 
   return (
     <label className="field">
@@ -82,8 +101,12 @@ function NumberField({ label, unit, value, min, onCommit }: NumberFieldProps) {
 
 function ShapeFields({ shape }: { shape: Shape }) {
   const updateShapes = useLayoutStore((s) => s.updateShapes)
+  const labels = useLayoutStore((s) => s.doc.labels) ?? NO_LABELS
   const patch = (changes: Partial<Shape>) => updateShapes({ [shape.id]: changes })
   const size = bounds(shape.footprint)
+  const label = labelOf(shape, labels)
+  const locks = locksFor(label)
+  const lockedBy = (locked: boolean) => (locked ? label?.name : undefined)
   const [name, setName] = useState(shape.name ?? '')
   const revertingName = useRef(false)
   const commitName = () => {
@@ -120,6 +143,7 @@ function ShapeFields({ shape }: { shape: Shape }) {
         unit="cm"
         value={size.width}
         min={1}
+        lockedBy={lockedBy(locks.width)}
         onCommit={(width) => patch(resizeFromCorner(shape, width, size.height))}
       />
       <NumberField
@@ -128,6 +152,7 @@ function ShapeFields({ shape }: { shape: Shape }) {
         unit="cm"
         value={size.height}
         min={1}
+        lockedBy={lockedBy(locks.depth)}
         onCommit={(depth) => patch(resizeFromCorner(shape, size.width, depth))}
       />
       <NumberField
@@ -143,8 +168,19 @@ function ShapeFields({ shape }: { shape: Shape }) {
         unit="cm"
         value={shape.height}
         min={1}
+        lockedBy={lockedBy(locks.height)}
         onCommit={(height) => patch({ height })}
       />
+      {isRoom(shape) && (
+        <NumberField
+          key={`t${shape.room?.wallThickness}`}
+          label="Wall"
+          unit="cm"
+          value={shape.room?.wallThickness ?? DEFAULT_WALL_THICKNESS}
+          min={1}
+          onCommit={(wallThickness) => patch({ room: { wallThickness } })}
+        />
+      )}
       <NumberField
         key={`e${shape.elevation}`}
         label="Elevation"
@@ -177,6 +213,7 @@ const HINTS: [string, string][] = [
   ['R', 'Place a shape'],
   ['P', 'Pen: click points, Enter to close'],
   ['A', 'Edit points'],
+  ['L', 'Labels for the selection'],
   ['Alt', 'Hold to turn off snapping'],
   ['Space', 'Hold and drag to pan'],
   ['Wheel', 'Zoom'],
@@ -190,6 +227,7 @@ export function Inspector() {
   const selection = useLayoutStore((s) => s.selection)
   const shapes = useLayoutStore((s) => s.doc.shapes)
   const shape = selection.length === 1 ? shapes.find((sh) => sh.id === selection[0]) : undefined
+  const selected = shapes.filter((sh) => selection.includes(sh.id))
 
   return (
     <aside className="inspector">
@@ -198,11 +236,13 @@ export function Inspector() {
           <h2>Shape</h2>
           {/* The key resets the fields' typed text when another shape is picked or it is renamed. */}
           <ShapeFields key={`${shape.id}:${shape.name ?? ''}`} shape={shape} />
+          <LabelSection shapes={selected} />
         </>
       ) : selection.length > 1 ? (
         <>
           <h2>Selection</h2>
           <p className="dim">{selection.length} shapes selected</p>
+          <LabelSection shapes={selected} />
         </>
       ) : (
         <>

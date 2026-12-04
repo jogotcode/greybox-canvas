@@ -8,6 +8,7 @@ import {
   labelFromShape,
   labelNameProblem,
   labelProblem,
+  labelSummary,
   locksFor,
   shapeCaption,
   shapeProblem,
@@ -228,4 +229,10 @@ test('editPointsProblem names the label that fixes the outline or size', () => {
   )
   expect(editPointsProblem(applyLabel(wall, tall), [tall])).toBeNull()
   expect(editPointsProblem(wall, [])).toBeNull()
+})
+
+test('labelSummary says what a label holds', () => {
+  expect(labelSummary(tall)).toBe('H 500')
+  expect(labelSummary({ id: 'x', name: 'x', width: 600, depth: 20.5 })).toBe('W 600 · D 20.5')
+  expect(labelSummary(pillar)).toBe('shape 100 x 100 · H 400')
 })

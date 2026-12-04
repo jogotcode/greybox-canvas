@@ -299,3 +299,247 @@ select:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+
+/* Labels: the section in the side panel and the pop-out beside it. */
+
+.label-section {
+  border-top: 1px solid var(--chrome-border);
+  margin-top: 12px;
+  padding-top: 12px;
+}
+
+.label-head {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.label-head h2 {
+  margin: 0;
+}
+
+.label-open,
+.label-new button,
+.label-menu .mini {
+  background: var(--chrome-raised);
+  border: 1px solid var(--chrome-border);
+  border-radius: 4px;
+  cursor: pointer;
+  height: 26px;
+  padding: 0 9px;
+}
+
+.label-open:hover,
+.label-new button:hover,
+.label-menu .mini:hover {
+  border-color: var(--accent);
+}
+
+.label-open kbd {
+  color: var(--ink-dim);
+  font: inherit;
+  margin-left: 4px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip {
+  align-items: center;
+  background: rgba(255, 209, 102, 0.14);
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+  display: inline-flex;
+  gap: 4px;
+  height: 24px;
+  padding: 0 4px 0 10px;
+}
+
+.chip button {
+  background: none;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  height: 18px;
+  line-height: 1;
+  padding: 0;
+  width: 18px;
+}
+
+.chip button:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.field.locked input {
+  color: var(--ink-dim);
+  cursor: not-allowed;
+}
+
+.field .from {
+  color: var(--accent);
+  font-size: 11px;
+  grid-column: 2 / 4;
+  margin-top: -4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.label-menu {
+  background: var(--chrome-raised);
+  border: 1px solid var(--chrome-border);
+  border-radius: 7px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  box-sizing: border-box;
+  max-height: calc(100vh - 110px);
+  overflow-y: auto;
+  padding: 12px;
+  position: fixed;
+  right: 242px;
+  top: 56px;
+  user-select: text;
+  width: 320px;
+  z-index: 11;
+}
+
+.label-menu h2 {
+  align-items: baseline;
+  color: var(--ink-dim);
+  display: flex;
+  font-size: 11px;
+  justify-content: space-between;
+  letter-spacing: 0.08em;
+  margin: 0 0 8px;
+  text-transform: uppercase;
+}
+
+.label-menu h2 .dim {
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.label-menu h3 {
+  color: var(--ink-dim);
+  font-size: 11px;
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+
+.label-menu ul {
+  list-style: none;
+  margin: 0 0 4px;
+  padding: 0;
+}
+
+.label-row {
+  align-items: center;
+  display: flex;
+  gap: 4px;
+}
+
+.label-menu .pick {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  height: 30px;
+  min-width: 0;
+  padding: 0 6px;
+  text-align: left;
+}
+
+.label-menu .pick:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.label-menu .pick.on .label-name,
+.label-menu .mark {
+  color: var(--accent);
+}
+
+.label-menu .mark {
+  flex: none;
+  width: 12px;
+}
+
+.label-menu .label-name {
+  flex: none;
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.label-menu .pick .dim {
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.label-menu .mini {
+  flex: none;
+  padding: 0;
+  width: 26px;
+}
+
+.label-menu .mini.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.label-editor {
+  border-left: 2px solid var(--accent);
+  margin: 4px 0 8px 12px;
+  padding: 4px 0 0 10px;
+}
+
+.label-editor .field input {
+  background: var(--chrome);
+}
+
+.label-editor .note {
+  font-size: 11px;
+  margin: 0 0 4px;
+}
+
+.label-new {
+  border-top: 1px solid var(--chrome-border);
+  margin-top: 8px;
+  padding-top: 10px;
+}
+
+.label-new-row {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: 1fr auto;
+  margin-bottom: 6px;
+}
+
+.label-new-row.three {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.label-new input {
+  background: var(--chrome);
+  border: 1px solid var(--chrome-border);
+  border-radius: 4px;
+  box-sizing: border-box;
+  height: 26px;
+  min-width: 0;
+  padding: 0 7px;
+  width: 100%;
+}
+
+.label-new input:focus {
+  border-color: var(--accent);
+  outline: none;
+}

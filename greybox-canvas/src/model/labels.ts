@@ -1,4 +1,4 @@
-import { dimensionText } from './format'
+import { dimensionText, formatCm } from './format'
 import { bounds, polygonProblem, resizeFootprint, rotatePoint } from './geometry'
 import { isRoom, roomProblem } from './room'
 import { resizeFromCorner } from './transform'
@@ -237,4 +237,14 @@ export function editPointsProblem(shape: Shape, labels: LabelDef[]): string | nu
     return `Label ${label.name} sets the size of this shape. Remove the label to edit its points.`
   }
   return null
+}
+
+/** A short description of what a label holds, for the Labels pop-out. */
+export function labelSummary(label: LabelDef): string {
+  const parts: string[] = []
+  if (label.footprint !== undefined) parts.push(`shape ${dimensionText(label.footprint)}`)
+  if (label.width !== undefined) parts.push(`W ${formatCm(label.width)}`)
+  if (label.depth !== undefined) parts.push(`D ${formatCm(label.depth)}`)
+  if (label.height !== undefined) parts.push(`H ${formatCm(label.height)}`)
+  return parts.join(' · ')
 }

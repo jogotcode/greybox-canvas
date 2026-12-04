@@ -127,3 +127,26 @@ test('undo, redo, duplicate, nudge and escape', () => {
   expect(s().cancelToken).toBe(token + 1)
   expect(id).toBeTruthy()
 })
+
+// --- Labels pop-out ---
+
+test('L opens the Labels pop-out when something is selected', () => {
+  s().addShape(sq())
+  press('l')
+  expect(s().labelMenuOpen).toBe(true)
+})
+
+test('L does nothing with no selection', () => {
+  press('l')
+  expect(s().labelMenuOpen).toBe(false)
+})
+
+test('Escape closes the pop-out and keeps the selection', () => {
+  const id = s().addShape(sq())
+  s().openLabelMenu()
+  const token = s().cancelToken
+  press('Escape')
+  expect(s().labelMenuOpen).toBe(false)
+  expect(s().selection).toEqual([id])
+  expect(s().cancelToken).toBe(token)
+})

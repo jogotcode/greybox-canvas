@@ -86,6 +86,10 @@ export function handleShortcut(e: ShortcutEvent, ctx: ShortcutContext): void {
     store.setTool(TOOL_KEYS[key])
     return
   }
+  if (key === 'l') {
+    if (store.selection.length > 0) store.openLabelMenu()
+    return
+  }
   const grid = store.doc.gridSize
   switch (e.key) {
     case 'Delete':
@@ -96,7 +100,9 @@ export function handleShortcut(e: ShortcutEvent, ctx: ShortcutContext): void {
       else store.deleteShapes(store.selection)
       break
     case 'Escape':
-      store.cancelCurrent()
+      // With the Labels pop-out open, Escape only closes it; the selection stays.
+      if (store.labelMenuOpen) store.closeLabelMenu()
+      else store.cancelCurrent()
       break
     case 'ArrowLeft':
       e.preventDefault()
