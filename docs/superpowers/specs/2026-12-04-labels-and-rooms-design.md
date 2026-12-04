@@ -157,6 +157,8 @@ with one user label.
   - A drag that starts on the floor of a room that is *not* selected draws a selection box, the
     same as a drag on empty canvas. This is what lets the contents of a room be box-selected and
     stops a stray drag from moving a whole building.
+  - A selection box picks a room only when it reaches the room's walls. A box drawn wholly on a
+    room's floor picks only what is inside it.
   - A drag that starts on the floor of a room that *is* selected moves the room.
   - A right-click on a room's floor opens the shape menu, the same as on empty canvas.
 - Turning Room off makes the shape a solid block again and forgets its wall thickness.
