@@ -1,0 +1,130 @@
+import type Konva from 'konva'
+import type { KonvaEventObject } from 'konva/lib/Node'
+import { useEffect, useRef, useState } from 'react'
+import { Layer, Stage } from 'react-konva'
+import { useLayoutStore } from '../state/layoutStore'
+import { GridLayer } from './GridLayer'
+import type { ToolProps } from './toolProps'
+import { INITIAL_SCALE, screenToWorld, zoomAt } from './viewport'
+import type { Viewport } from './viewport'
+
+const ZOOM_PER_TICK = 1.1
+
+/** The drawing surface: a pannable, zoomable stage showing the grid, the shapes and the active tool. */
+export function Canvas() {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const stageRef = useRef<Konva.Stage>(null)
+  const [size, setSize] = useState({ width: 0, height: 0 })
+  const [viewport, setViewport] = useState<Viewport>({ x: 0, y: 0, scale: INITIAL_SCALE })
+  const [spaceHeld, setSpaceHeld] = useState(false)
+  const [panning, setPanning] = useState(false)
+  const centered = useRef(false)
+
+  const gridSize = useLayoutStore((s) => s.doc.gridSize)
+  const tool = useLayoutStore((s) => s.tool)
+  const setCursorWorld = useLayoutStore((s) => s.setCursorWorld)
+
+  // Keep the stage the same size as its container.
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+    const observer = new ResizeObserver(() => {
+      setSize({ width: el.clientWidth, height: el.clientHeight })
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  // Put the world origin in the middle of the canvas the first time its size is known.
+  useEffect(() => {
+    if (centered.current || size.width === 0) return
+    centered.current = true
+    setViewport((v) => ({ ...v, x: Math.round(size.width / 2), y: Math.round(size.height / 2) }))
+  }, [size])
+
+  // Space bar turns the left button into a pan.
+  useEffect(() => {
+    const typing = (target: EventTarget | null) =>
+      target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)
+    const onDown = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || typing(e.target)) return
+      e.preventDefault()
+      setSpaceHeld(true)
+    }
+    const onUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') setSpaceHeld(false)
+    }
+    const onBlur = () => setSpaceHeld(false)
+    window.addEventListener('keydown', onDown)
+    window.addEventListener('keyup', onUp)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      window.removeEventListener('keydown', onDown)
+      window.removeEventListener('keyup', onUp)
+      window.removeEventListener('blur', onBlur)
+    }
+  }, [])
+
+  const onWheel = (e: KonvaEventObject<WheelEvent>) => {
+    e.evt.preventDefault()
+    const pointer = stageRef.current?.getPointerPosition()
+    if (!pointer) return
+    const factor = e.evt.deltaY < 0 ? ZOOM_PER_TICK : 1 / ZOOM_PER_TICK
+    setViewport((v) => zoomAt(v, [pointer.x, pointer.y], factor))
+  }
+
+  const onMouseDown = (e: KonvaEventObject<MouseEvent>) => {
+    const middle = e.evt.button === 1
+    if (!middle && !(e.evt.button === 0 && spaceHeld)) return
+    e.evt.preventDefault()
+    const start = { x: e.evt.clientX, y: e.evt.clientY }
+    const origin = viewport
+    setPanning(true)
+    const onMove = (move: MouseEvent) => {
+      setViewport({
+        ...origin,
+        x: origin.x + move.clientX - start.x,
+        y: origin.y + move.clientY - start.y,
+      })
+    }
+    const onUp = () => {
+      setPanning(false)
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }
+
+  const onMouseMove = () => {
+    const pointer = stageRef.current?.getPointerPosition()
+    setCursorWorld(pointer ? screenToWorld(viewport, [pointer.x, pointer.y]) : null)
+  }
+
+  const toolProps: ToolProps = { stageRef, scale: viewport.scale, spaceHeld }
+  void toolProps
+
+  const cursor = panning ? 'grabbing' : spaceHeld ? 'grab' : tool === 'select' ? 'default' : 'crosshair'
+
+  return (
+    <div ref={containerRef} className="canvas" style={{ cursor }}>
+      <Stage
+        ref={stageRef}
+        width={size.width}
+        height={size.height}
+        x={viewport.x}
+        y={viewport.y}
+        scaleX={viewport.scale}
+        scaleY={viewport.scale}
+        onWheel={onWheel}
+        onMouseDown={onMouseDown}
+        onMouseMove={onMouseMove}
+        onMouseLeave={() => setCursorWorld(null)}
+      >
+        <GridLayer viewport={viewport} width={size.width} height={size.height} gridSize={gridSize} />
+        <Layer>{/* shapes */}</Layer>
+        <Layer>{/* active tool */}</Layer>
+      </Stage>
+    </div>
+  )
+}

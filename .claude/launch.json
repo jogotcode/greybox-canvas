@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "greybox-canvas",
+      "runtimeExecutable": "C:/Program Files/nodejs/node.exe",
+      "runtimeArgs": ["greybox-canvas/node_modules/vite/bin/vite.js", "greybox-canvas", "--port", "5173", "--strictPort"],
+      "port": 5173
+    }
+  ]
+}

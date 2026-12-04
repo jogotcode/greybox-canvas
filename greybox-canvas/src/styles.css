@@ -1,3 +1,14 @@
+:root {
+  --chrome: #16202e;
+  --chrome-raised: #1f2c3d;
+  --chrome-border: #2c3b50;
+  --paper: #17304f;
+  --ink: #dbe6f3;
+  --ink-dim: #8da2bb;
+  --accent: #ffd166;
+  color-scheme: dark;
+}
+
 html,
 body,
 #root {
@@ -6,7 +17,67 @@ body,
 }
 
 body {
+  background: var(--chrome);
+  color: var(--ink);
   font-family: system-ui, 'Segoe UI', sans-serif;
   font-size: 13px;
   overflow: hidden;
+  user-select: none;
+}
+
+.app {
+  display: grid;
+  grid-template-rows: 44px 1fr 26px;
+  height: 100%;
+}
+
+.toolbar {
+  align-items: center;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--chrome-border);
+  display: flex;
+  gap: 6px;
+  padding: 0 10px;
+}
+
+.brand {
+  color: var(--ink-dim);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  margin-right: 10px;
+  text-transform: uppercase;
+}
+
+.workspace {
+  display: flex;
+  min-height: 0;
+  position: relative;
+}
+
+.canvas {
+  background: var(--paper);
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.status-bar {
+  align-items: center;
+  background: var(--chrome);
+  border-top: 1px solid var(--chrome-border);
+  color: var(--ink-dim);
+  display: flex;
+  font-variant-numeric: tabular-nums;
+  gap: 22px;
+  padding: 0 12px;
+  white-space: pre;
+}
+
+.status-cursor {
+  min-width: 190px;
+}
+
+.status-message {
+  color: var(--accent);
+  margin-left: auto;
 }
