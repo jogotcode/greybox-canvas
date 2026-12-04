@@ -1,12 +1,23 @@
 import { normalizeClockwise, polygonProblem, recenter, rotatePoint } from './geometry'
+import { gridHeightProblem, gridNameProblem, roundHeight } from './grids'
 import { labelNameProblem, labelProblem, shapeProblem, syncShapes } from './labels'
-import { DEFAULT_COLOR, DEFAULT_WALL_THICKNESS, docLabels } from './types'
-import type { LabelDef, LayoutDocument, Shape, Vec2 } from './types'
+import { DEFAULT_COLOR, DEFAULT_WALL_THICKNESS, docGrids, docLabels } from './types'
+import type { GridDef, LabelDef, LayoutDocument, Shape, Vec2 } from './types'
 
 export const FILE_FORMAT = 'greybox-layout'
-export const FILE_VERSION = 2
+export const FILE_VERSION = 3
 
-const DOCUMENT_KEYS = new Set(['format', 'version', 'units', 'gridSize', 'labels', 'shapes'])
+const DOCUMENT_KEYS = new Set([
+  'format',
+  'version',
+  'units',
+  'gridSize',
+  'grids',
+  'activeGrid',
+  'labels',
+  'shapes',
+])
+const GRID_KEYS = new Set(['id', 'name', 'height'])
 const LABEL_KEYS = new Set(['id', 'name', 'footprint', 'width', 'depth', 'height'])
 const SHAPE_KEYS = new Set([
   'id',
@@ -14,6 +25,7 @@ const SHAPE_KEYS = new Set([
   'role',
   'room',
   'label',
+  'grid',
   'position',
   'rotation',
   'footprint',
@@ -39,11 +51,21 @@ export function serializeLayout(doc: LayoutDocument): string {
     ...(label.height !== undefined ? { height: label.height } : {}),
     ...label.extra,
   }))
+  const grids = docGrids(doc).map((grid) => ({
+    id: grid.id,
+    name: grid.name,
+    height: grid.height,
+    ...grid.extra,
+  }))
   const out = {
     format: FILE_FORMAT,
     version: FILE_VERSION,
     units: 'cm',
     gridSize: doc.gridSize,
+    // Ground is built in, so it is never written: not as a grid, not as the active grid, and
+    // not on the shapes that are on it.
+    ...(grids.length > 0 ? { grids } : {}),
+    ...(doc.activeGrid !== undefined ? { activeGrid: doc.activeGrid } : {}),
     ...(labels.length > 0 ? { labels } : {}),
     shapes: doc.shapes.map((shape) => ({
       id: shape.id,
@@ -51,6 +73,7 @@ export function serializeLayout(doc: LayoutDocument): string {
       role: shape.role,
       ...(shape.role === 'room' && shape.room ? { room: shape.room } : {}),
       ...(shape.label !== undefined ? { label: shape.label } : {}),
+      ...(shape.grid !== undefined ? { grid: shape.grid } : {}),
       position: shape.position,
       rotation: shape.rotation,
       footprint: normalizeClockwise(shape.footprint),
@@ -89,6 +112,25 @@ function unknownFields(
     }
   }
   return found ? extra : undefined
+}
+
+/** Returns the parsed grid, or a string saying what is wrong with it. */
+function parseGrid(raw: unknown, where: string, earlier: GridDef[]): GridDef | string {
+  if (!isRecord(raw)) return `${where} must be an object`
+  if (typeof raw.id !== 'string' || raw.id === '') return `${where}.id must be a non-empty string`
+  if (earlier.some((g) => g.id === raw.id)) return `${where}.id "${raw.id}" is used more than once`
+  if (typeof raw.name !== 'string') return `${where}.name must be text`
+  const nameProblem = gridNameProblem(raw.name, earlier)
+  if (nameProblem) return `${where}.name: ${nameProblem}`
+  if (!isNumber(raw.height)) return `${where}.height must be a number of cm`
+  // Heights are kept to a tenth; round first so two that round together are caught below.
+  const height = roundHeight(raw.height)
+  const heightProblem = gridHeightProblem(height, earlier)
+  if (heightProblem) return `${where}.height: ${heightProblem}`
+  const grid: GridDef = { id: raw.id, name: raw.name.trim(), height }
+  const extra = unknownFields(raw, GRID_KEYS)
+  if (extra) grid.extra = extra
+  return grid
 }
 
 /** Returns the parsed label, or a string saying what is wrong with it. */
@@ -150,6 +192,9 @@ function parseShape(raw: unknown, where: string): Shape | string {
   if (raw.label !== undefined && typeof raw.label !== 'string') {
     return `${where}.label must be the id of a label`
   }
+  if (raw.grid !== undefined && typeof raw.grid !== 'string') {
+    return `${where}.grid must be the id of a grid`
+  }
   const isRoom = raw.role === 'room'
   let wallThickness = DEFAULT_WALL_THICKNESS
   if (isRoom && raw.room !== undefined) {
@@ -184,6 +229,7 @@ function parseShape(raw: unknown, where: string): Shape | string {
   // A room object on anything but a room means nothing and is dropped.
   if (isRoom) shape.room = { wallThickness }
   if (raw.label !== undefined) shape.label = raw.label
+  if (raw.grid !== undefined) shape.grid = raw.grid
   const extra = unknownFields(raw, SHAPE_KEYS)
   if (extra) shape.extra = extra
   return shape
@@ -211,6 +257,17 @@ export function parseLayout(text: string): ParseResult {
     return { ok: false, error: 'gridSize must be a positive number of cm' }
   }
   if (!Array.isArray(raw.shapes)) return { ok: false, error: 'shapes must be a list' }
+  if (raw.grids !== undefined && !Array.isArray(raw.grids)) {
+    return { ok: false, error: 'grids must be a list' }
+  }
+  const grids: GridDef[] = []
+  const rawGrids = (raw.grids as unknown[] | undefined) ?? []
+  for (let i = 0; i < rawGrids.length; i++) {
+    const parsed = parseGrid(rawGrids[i], `grids[${i}]`, grids)
+    if (typeof parsed === 'string') return { ok: false, error: parsed }
+    grids.push(parsed)
+  }
+
   if (raw.labels !== undefined && !Array.isArray(raw.labels)) {
     return { ok: false, error: 'labels must be a list' }
   }
@@ -243,6 +300,12 @@ export function parseLayout(text: string): ParseResult {
         error: `shapes[${i}].label "${parsed.label}" is not a label in this file`,
       }
     }
+    if (parsed.grid !== undefined && !grids.some((g) => g.id === parsed.grid)) {
+      return {
+        ok: false,
+        error: `shapes[${i}].grid "${parsed.grid}" is not a grid in this file`,
+      }
+    }
     seen.add(parsed.id)
     shapes.push(parsed)
   }
@@ -257,6 +320,11 @@ export function parseLayout(text: string): ParseResult {
 
   const doc: LayoutDocument = { gridSize: raw.gridSize, shapes: synced.shapes }
   if (labels.length > 0) doc.labels = labels
+  if (grids.length > 0) doc.grids = grids
+  // An active grid the file does not have falls back to Ground, which is never written down.
+  if (typeof raw.activeGrid === 'string' && grids.some((g) => g.id === raw.activeGrid)) {
+    doc.activeGrid = raw.activeGrid
+  }
   const extra = unknownFields(raw, DOCUMENT_KEYS) ?? {}
   // A file from a newer editor keeps its version number when it is saved again.
   if (raw.version > FILE_VERSION) extra.version = raw.version
