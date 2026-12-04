@@ -41,7 +41,7 @@ const header = { format: 'greybox-layout', version: 1, units: 'cm', gridSize: 10
 
 test('serialize writes header, units and clockwise footprint', () => {
   const json = JSON.parse(serializeLayout(doc))
-  expect(json).toMatchObject({ format: 'greybox-layout', version: 1, units: 'cm', gridSize: 50 })
+  expect(json).toMatchObject({ format: 'greybox-layout', version: 2, units: 'cm', gridSize: 50 })
   expect(json.shapes[0].footprint).toEqual([
     [-400, -10],
     [400, -10],
@@ -211,4 +211,229 @@ test('rejects a footprint that crosses itself or has no area', () => {
   expect(a.ok).toBe(false)
   expect(b.ok).toBe(false)
   if (!a.ok) expect(a.error).toContain('shapes[0].footprint')
+})
+
+// --- Version 2: labels and rooms ---
+
+const header2 = { ...header, version: 2 }
+const tallLabel = { id: 'l_t', name: 'tall wall', height: 500 }
+const square = [
+  [-50, -50],
+  [50, -50],
+  [50, 50],
+  [-50, 50],
+]
+const boxShape = { ...validShape, footprint: square }
+const file = (extra: Record<string, unknown>) => parseLayout(JSON.stringify({ ...header2, ...extra }))
+
+const roomDoc: LayoutDocument = {
+  gridSize: 100,
+  labels: [tallLabel],
+  shapes: [
+    {
+      id: 's_room',
+      role: 'room',
+      room: { wallThickness: 25 },
+      label: 'l_t',
+      position: [0, 0],
+      rotation: 0,
+      footprint: square as [number, number][],
+      height: 500,
+      elevation: 0,
+      color: '#8fa3bf',
+    },
+  ],
+}
+
+test('serialize writes version 2 with labels, label links and room settings', () => {
+  const json = JSON.parse(serializeLayout(roomDoc))
+  expect(json.version).toBe(2)
+  expect(json.labels).toEqual([tallLabel])
+  expect(json.shapes[0].label).toBe('l_t')
+  expect(json.shapes[0].room).toEqual({ wallThickness: 25 })
+  expect(Object.keys(json)).toEqual(['format', 'version', 'units', 'gridSize', 'labels', 'shapes'])
+})
+
+test('a document with no labels writes no labels key', () => {
+  expect('labels' in JSON.parse(serializeLayout({ gridSize: 50, shapes: [] }))).toBe(false)
+})
+
+test('a shape label writes its outline and height but no width or depth', () => {
+  const json = JSON.parse(
+    serializeLayout({
+      gridSize: 100,
+      shapes: [],
+      labels: [{ id: 'l_p', name: 'pillar', footprint: square as [number, number][], height: 400 }],
+    }),
+  )
+  expect(json.labels[0]).toEqual({ id: 'l_p', name: 'pillar', footprint: square, height: 400 })
+})
+
+test('round trip keeps labels and rooms', () => {
+  const r = parseLayout(serializeLayout(roomDoc))
+  expect(r.ok).toBe(true)
+  if (!r.ok) return
+  expect(r.doc.labels).toEqual([tallLabel])
+  expect(r.doc.shapes[0]).toMatchObject({ label: 'l_t', role: 'room', room: { wallThickness: 25 } })
+})
+
+test('a version 1 file still loads', () => {
+  const r = parseLayout(JSON.stringify({ ...header, shapes: [boxShape] }))
+  expect(r.ok).toBe(true)
+  if (!r.ok) return
+  expect('labels' in r.doc).toBe(false)
+  expect('label' in r.doc.shapes[0]).toBe(false)
+  expect('room' in r.doc.shapes[0]).toBe(false)
+})
+
+test("a label's unknown fields survive", () => {
+  const r = file({ labels: [{ ...tallLabel, tint: 'red' }], shapes: [] })
+  expect(r.ok).toBe(true)
+  if (!r.ok) return
+  expect(JSON.parse(serializeLayout(r.doc)).labels[0].tint).toBe('red')
+})
+
+test("a shape label's outline is centred on import", () => {
+  const r = file({
+    labels: [
+      {
+        id: 'l_p',
+        name: 'pillar',
+        height: 400,
+        footprint: [
+          [0, 0],
+          [100, 0],
+          [100, 100],
+          [0, 100],
+        ],
+      },
+    ],
+    shapes: [],
+  })
+  expect(r.ok).toBe(true)
+  if (!r.ok) return
+  expect(r.doc.labels![0].footprint).toEqual(square)
+})
+
+test('a shape that disagrees with its label is brought into line', () => {
+  const r = file({ labels: [tallLabel], shapes: [{ ...boxShape, label: 'l_t' }] })
+  expect(r.ok).toBe(true)
+  if (!r.ok) return
+  expect(r.doc.shapes[0].height).toBe(500)
+  expect(r.doc.shapes[0].label).toBe('l_t')
+})
+
+test('a room with no room object gets the default thickness', () => {
+  const r = file({ shapes: [{ ...boxShape, role: 'room' }] })
+  expect(r.ok).toBe(true)
+  if (!r.ok) return
+  expect(r.doc.shapes[0].room).toEqual({ wallThickness: 20 })
+})
+
+test('a room object on a block is dropped', () => {
+  const r = file({ shapes: [{ ...boxShape, room: { wallThickness: 20 } }] })
+  expect(r.ok).toBe(true)
+  if (!r.ok) return
+  expect('room' in r.doc.shapes[0]).toBe(false)
+})
+
+const rejected = (extra: Record<string, unknown>): string => {
+  const r = file(extra)
+  expect(r.ok).toBe(false)
+  return r.ok ? '' : r.error
+}
+
+test('rejects a duplicate label id', () => {
+  expect(
+    rejected({ labels: [tallLabel, { ...tallLabel, name: 'other' }], shapes: [] }),
+  ).toContain('labels[1]')
+})
+
+test('rejects a duplicate label name ignoring case', () => {
+  expect(
+    rejected({ labels: [tallLabel, { id: 'l_2', name: 'Tall Wall', height: 1 }], shapes: [] }),
+  ).toContain('labels[1]')
+})
+
+test('rejects an empty label name', () => {
+  expect(rejected({ labels: [{ id: 'l_1', name: '  ', height: 5 }], shapes: [] })).toContain(
+    'labels[0]',
+  )
+  expect(rejected({ labels: [{ id: 'l_1', height: 5 }], shapes: [] })).toContain('labels[0]')
+})
+
+test('rejects a label called room', () => {
+  expect(rejected({ labels: [{ id: 'l_1', name: 'Room', height: 5 }], shapes: [] })).toContain(
+    'labels[0]',
+  )
+})
+
+test('rejects a measurement label with no values', () => {
+  expect(rejected({ labels: [{ id: 'l_1', name: 'x' }], shapes: [] })).toContain('labels[0]')
+})
+
+test('rejects a measurement under 1 or not a number', () => {
+  expect(rejected({ labels: [{ id: 'l_1', name: 'x', width: 0 }], shapes: [] })).toContain('labels[0]')
+  expect(rejected({ labels: [{ id: 'l_1', name: 'x', height: 'tall' }], shapes: [] })).toContain(
+    'labels[0]',
+  )
+})
+
+test('rejects a shape label whose outline crosses itself', () => {
+  expect(
+    rejected({
+      labels: [
+        {
+          id: 'l_1',
+          name: 'x',
+          height: 100,
+          footprint: [
+            [0, 0],
+            [100, 100],
+            [100, 0],
+            [0, 100],
+          ],
+        },
+      ],
+      shapes: [],
+    }),
+  ).toContain('labels[0].footprint')
+})
+
+test('rejects labels that is not a list', () => {
+  expect(rejected({ labels: {}, shapes: [] })).toContain('labels')
+})
+
+test('rejects a shape whose label is not in the file', () => {
+  expect(rejected({ shapes: [{ ...boxShape, label: 'l_missing' }] })).toContain('shapes[0].label')
+})
+
+test('rejects a wall thickness that is not positive', () => {
+  expect(
+    rejected({ shapes: [{ ...boxShape, role: 'room', room: { wallThickness: 0 } }] }),
+  ).toContain('shapes[0].room')
+  expect(rejected({ shapes: [{ ...boxShape, role: 'room', room: 'thick' }] })).toContain(
+    'shapes[0].room',
+  )
+})
+
+test('rejects a room whose walls do not fit, naming the shape', () => {
+  const thin = {
+    ...boxShape,
+    role: 'room',
+    footprint: [
+      [-50, -15],
+      [50, -15],
+      [50, 15],
+      [-50, 15],
+    ],
+  }
+  expect(rejected({ shapes: [thin] })).toContain('shapes[0]')
+})
+
+test('rejects a room that its label makes too low', () => {
+  const low = { id: 'l_low', name: 'low', height: 30 }
+  expect(
+    rejected({ labels: [low], shapes: [{ ...boxShape, role: 'room', label: 'l_low' }] }),
+  ).toContain('shapes[0]')
 })

@@ -1,15 +1,19 @@
 import { normalizeClockwise, polygonProblem, recenter, rotatePoint } from './geometry'
-import { DEFAULT_COLOR } from './types'
-import type { LayoutDocument, Shape, Vec2 } from './types'
+import { labelNameProblem, labelProblem, shapeProblem, syncShapes } from './labels'
+import { DEFAULT_COLOR, DEFAULT_WALL_THICKNESS, docLabels } from './types'
+import type { LabelDef, LayoutDocument, Shape, Vec2 } from './types'
 
 export const FILE_FORMAT = 'greybox-layout'
-export const FILE_VERSION = 1
+export const FILE_VERSION = 2
 
-const DOCUMENT_KEYS = new Set(['format', 'version', 'units', 'gridSize', 'shapes'])
+const DOCUMENT_KEYS = new Set(['format', 'version', 'units', 'gridSize', 'labels', 'shapes'])
+const LABEL_KEYS = new Set(['id', 'name', 'footprint', 'width', 'depth', 'height'])
 const SHAPE_KEYS = new Set([
   'id',
   'name',
   'role',
+  'room',
+  'label',
   'position',
   'rotation',
   'footprint',
@@ -22,15 +26,31 @@ export type ParseResult = { ok: true; doc: LayoutDocument } | { ok: false; error
 
 /** Writes the layout as pretty JSON. All lengths are plain centimeters, all angles plain degrees. */
 export function serializeLayout(doc: LayoutDocument): string {
+  const labels = docLabels(doc).map((label) => ({
+    id: label.id,
+    name: label.name,
+    // A shape label's width and depth are those of its outline, so they are not written.
+    ...(label.footprint !== undefined
+      ? { footprint: normalizeClockwise(label.footprint) }
+      : {
+          ...(label.width !== undefined ? { width: label.width } : {}),
+          ...(label.depth !== undefined ? { depth: label.depth } : {}),
+        }),
+    ...(label.height !== undefined ? { height: label.height } : {}),
+    ...label.extra,
+  }))
   const out = {
     format: FILE_FORMAT,
     version: FILE_VERSION,
     units: 'cm',
     gridSize: doc.gridSize,
+    ...(labels.length > 0 ? { labels } : {}),
     shapes: doc.shapes.map((shape) => ({
       id: shape.id,
       ...(shape.name !== undefined ? { name: shape.name } : {}),
       role: shape.role,
+      ...(shape.role === 'room' && shape.room ? { room: shape.room } : {}),
+      ...(shape.label !== undefined ? { label: shape.label } : {}),
       position: shape.position,
       rotation: shape.rotation,
       footprint: normalizeClockwise(shape.footprint),
@@ -71,6 +91,40 @@ function unknownFields(
   return found ? extra : undefined
 }
 
+/** Returns the parsed label, or a string saying what is wrong with it. */
+function parseLabel(raw: unknown, where: string): LabelDef | string {
+  if (!isRecord(raw)) return `${where} must be an object`
+  if (typeof raw.id !== 'string' || raw.id === '') return `${where}.id must be a non-empty string`
+  if (typeof raw.name !== 'string') return `${where}.name must be text`
+  const label: LabelDef = { id: raw.id, name: raw.name.trim() }
+
+  for (const key of ['width', 'depth', 'height'] as const) {
+    if (raw[key] === undefined) continue
+    if (!isNumber(raw[key])) return `${where}.${key} must be a number of cm`
+  }
+  if (raw.height !== undefined) label.height = raw.height as number
+
+  if (raw.footprint !== undefined) {
+    if (!Array.isArray(raw.footprint) || raw.footprint.length < 3) {
+      return `${where}.footprint must have at least 3 points`
+    }
+    if (!raw.footprint.every(isVec2)) return `${where}.footprint points must each be [x, y] in cm`
+    const problem = polygonProblem(raw.footprint as Vec2[])
+    if (problem === 'crossing') return `${where}.footprint crosses itself`
+    if (problem === 'noArea') return `${where}.footprint has no area`
+    label.footprint = recenter(raw.footprint as Vec2[]).footprint
+  } else {
+    if (raw.width !== undefined) label.width = raw.width as number
+    if (raw.depth !== undefined) label.depth = raw.depth as number
+  }
+
+  const problem = labelProblem(label)
+  if (problem) return `${where}: ${problem}`
+  const extra = unknownFields(raw, LABEL_KEYS)
+  if (extra) label.extra = extra
+  return label
+}
+
 /** Returns the parsed shape, or a string saying what is wrong with it. */
 function parseShape(raw: unknown, where: string): Shape | string {
   if (!isRecord(raw)) return `${where} must be an object`
@@ -91,6 +145,19 @@ function parseShape(raw: unknown, where: string): Shape | string {
   }
   if (raw.color !== undefined && typeof raw.color !== 'string') {
     return `${where}.color must be text`
+  }
+
+  if (raw.label !== undefined && typeof raw.label !== 'string') {
+    return `${where}.label must be the id of a label`
+  }
+  const isRoom = raw.role === 'room'
+  let wallThickness = DEFAULT_WALL_THICKNESS
+  if (isRoom && raw.room !== undefined) {
+    const thickness = isRecord(raw.room) ? raw.room.wallThickness : undefined
+    if (!isNumber(thickness) || thickness <= 0) {
+      return `${where}.room.wallThickness must be a positive number of cm`
+    }
+    wallThickness = thickness
   }
 
   const problem = polygonProblem(raw.footprint as Vec2[])
@@ -114,6 +181,9 @@ function parseShape(raw: unknown, where: string): Shape | string {
     color: raw.color ?? DEFAULT_COLOR,
   }
   if (raw.name !== undefined) shape.name = raw.name
+  // A room object on anything but a room means nothing and is dropped.
+  if (isRoom) shape.room = { wallThickness }
+  if (raw.label !== undefined) shape.label = raw.label
   const extra = unknownFields(raw, SHAPE_KEYS)
   if (extra) shape.extra = extra
   return shape
@@ -141,6 +211,23 @@ export function parseLayout(text: string): ParseResult {
     return { ok: false, error: 'gridSize must be a positive number of cm' }
   }
   if (!Array.isArray(raw.shapes)) return { ok: false, error: 'shapes must be a list' }
+  if (raw.labels !== undefined && !Array.isArray(raw.labels)) {
+    return { ok: false, error: 'labels must be a list' }
+  }
+
+  const labels: LabelDef[] = []
+  const rawLabels = (raw.labels as unknown[] | undefined) ?? []
+  for (let i = 0; i < rawLabels.length; i++) {
+    const where = `labels[${i}]`
+    const parsed = parseLabel(rawLabels[i], where)
+    if (typeof parsed === 'string') return { ok: false, error: parsed }
+    if (labels.some((l) => l.id === parsed.id)) {
+      return { ok: false, error: `${where}.id "${parsed.id}" is used more than once` }
+    }
+    const nameProblem = labelNameProblem(parsed.name, labels)
+    if (nameProblem) return { ok: false, error: `${where}.name: ${nameProblem}` }
+    labels.push(parsed)
+  }
 
   const shapes: Shape[] = []
   const seen = new Set<string>()
@@ -150,11 +237,26 @@ export function parseLayout(text: string): ParseResult {
     if (seen.has(parsed.id)) {
       return { ok: false, error: `shapes[${i}].id "${parsed.id}" is used more than once` }
     }
+    if (parsed.label !== undefined && !labels.some((l) => l.id === parsed.label)) {
+      return {
+        ok: false,
+        error: `shapes[${i}].label "${parsed.label}" is not a label in this file`,
+      }
+    }
     seen.add(parsed.id)
     shapes.push(parsed)
   }
 
-  const doc: LayoutDocument = { gridSize: raw.gridSize, shapes }
+  // A file edited by hand may hold a shape that disagrees with its label. The label wins, so the
+  // editor never starts from a layout that breaks its own rule.
+  const synced = syncShapes({ gridSize: raw.gridSize, shapes, labels })
+  for (let i = 0; i < synced.shapes.length; i++) {
+    const problem = shapeProblem(synced.shapes[i], labels)
+    if (problem) return { ok: false, error: `shapes[${i}]: ${problem}` }
+  }
+
+  const doc: LayoutDocument = { gridSize: raw.gridSize, shapes: synced.shapes }
+  if (labels.length > 0) doc.labels = labels
   const extra = unknownFields(raw, DOCUMENT_KEYS) ?? {}
   // A file from a newer editor keeps its version number when it is saved again.
   if (raw.version > FILE_VERSION) extra.version = raw.version
