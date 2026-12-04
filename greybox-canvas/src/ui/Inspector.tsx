@@ -1,14 +1,24 @@
 import { useRef, useState } from 'react'
 import { useOnUnmount } from '../hooks/useOnUnmount'
 import { bounds } from '../model/geometry'
-import { allGrids, gridIdOf, gridOn } from '../model/grids'
+import {
+  activeGrid,
+  baseGridOf,
+  gridChoices,
+  gridIdOf,
+  gridOn,
+  isRelative,
+  shapesOn,
+  supportName,
+} from '../model/grids'
 import { labelOf, locksFor } from '../model/labels'
 import { isRoom } from '../model/room'
 import { resizeFromCorner } from '../model/transform'
 import { COLOR_PALETTE, DEFAULT_WALL_THICKNESS } from '../model/types'
-import type { LabelDef, Shape } from '../model/types'
+import type { GridDef, LabelDef, Shape } from '../model/types'
 import { formatCm } from '../model/format'
 import { useLayoutStore } from '../state/layoutStore'
+import { EditField } from './EditField'
 import { LabelSection } from './LabelSection'
 import { fieldCommit } from './numberField'
 
@@ -95,6 +105,17 @@ function NumberField({ label, unit, value, min, lockedBy, onCommit }: NumberFiel
  */
 function GridField({ shapes }: { shapes: Shape[] }) {
   const doc = useLayoutStore((s) => s.doc)
+  // World grids and relative grids are offered apart, and a grid that would be refused, such as
+  // a shape's own top, is not offered at all.
+  const choices = gridChoices(
+    doc,
+    shapes.map((sh) => sh.id),
+  )
+  const option = (grid: GridDef) => (
+    <option key={grid.id} value={grid.id}>
+      {grid.name} · {formatCm(grid.height)} cm
+    </option>
+  )
   return (
     <label className="field">
       <span>Grid</span>
@@ -110,31 +131,108 @@ function GridField({ shapes }: { shapes: Shape[] }) {
           e.target.blur()
         }}
       >
-        {allGrids(doc).map((grid) => (
-          <option key={grid.id} value={grid.id}>
-            {grid.name} · {formatCm(grid.height)} cm
-          </option>
-        ))}
+        {choices.world.map(option)}
+        {choices.relative.length > 0 && (
+          <optgroup label="On top of a shape">{choices.relative.map(option)}</optgroup>
+        )}
       </select>
     </label>
   )
 }
 
 /**
- * Makes a grid at the top of the shape and switches to it, so the next shapes land on top.
- * The grid follows the shape's height from then on. A shape that already has one just goes to it.
+ * The selected shape's relative grid: the grid on top of it that follows its height. A relative
+ * grid belongs to its shape, so it is made, renamed, visited and deleted here, and is not in the
+ * list of world grids.
  */
-function BuildOnTop({ shape }: { shape: Shape }) {
-  const hasTop = useLayoutStore((s) => gridOn(s.doc, shape.id) !== undefined)
+function RelativeGridSection({ shape }: { shape: Shape }) {
+  const doc = useLayoutStore((s) => s.doc)
+  const grid = gridOn(doc, shape.id)
+  const store = () => useLayoutStore.getState()
+  const count = grid ? shapesOn(doc, grid.id).length : 0
   return (
-    <button
-      type="button"
-      className="label-open build-on-top"
-      title="Make a grid at the top of this shape and build on it (T). It follows the shape's height."
-      onClick={() => useLayoutStore.getState().buildOnTop(shape.id)}
-    >
-      {hasTop ? 'Go to its top grid' : 'Build on top'} <kbd>T</kbd>
-    </button>
+    <section className="label-section">
+      <div className="label-head">
+        <h2>Relative grid</h2>
+      </div>
+      {grid ? (
+        <>
+          <EditField
+            key={`n${grid.name}`}
+            label="Name"
+            initial={grid.name}
+            onCommit={(text) => store().updateGrid(grid.id, { name: text })}
+          />
+          <label className="field locked" title="A relative grid sits at the top of its shape.">
+            <span>Height</span>
+            <input type="text" value={formatCm(grid.height)} readOnly aria-readonly="true" />
+            <span className="unit">cm</span>
+            <span className="from">follows the top of this shape</span>
+          </label>
+          <p className="dim note">
+            {count} {count === 1 ? 'shape' : 'shapes'} on it
+          </p>
+          <div className="button-row">
+            <button
+              type="button"
+              className="label-open"
+              title="Switch to this grid and build on top of the shape (T)"
+              onClick={() => store().setActiveGrid(grid.id)}
+            >
+              Go to <kbd>T</kbd>
+            </button>
+            <button
+              type="button"
+              className="label-open"
+              title="Delete this grid and every shape on it. The shape underneath stays."
+              onClick={() => store().deleteGrid(grid.id)}
+            >
+              Delete
+            </button>
+          </div>
+        </>
+      ) : (
+        <button
+          type="button"
+          className="label-open build-on-top"
+          title="Make a grid at the top of this shape and build on it (T). It follows the shape's height."
+          onClick={() => store().buildOnTop(shape.id)}
+        >
+          Build on top <kbd>T</kbd>
+        </button>
+      )}
+    </section>
+  )
+}
+
+/**
+ * Shown with nothing selected while a relative grid is active: which shape is being built on,
+ * and the way back to the grid that shape is on. The shape itself is dimmed and cannot be
+ * selected from here, so this is where its relative grid is left from.
+ */
+function BuildingOn() {
+  const doc = useLayoutStore((s) => s.doc)
+  const grid = activeGrid(doc)
+  if (!isRelative(grid)) return null
+  const base = baseGridOf(doc, grid)
+  return (
+    <section className="building-on">
+      <h2>Building on</h2>
+      <p className="building-on-name">{supportName(doc, grid)}</p>
+      <p className="dim note">
+        {grid.name} · {formatCm(grid.height)} cm
+      </p>
+      {base && (
+        <button
+          type="button"
+          className="label-open build-on-top"
+          title="Go back to the grid this shape is on (Page Down)"
+          onClick={() => useLayoutStore.getState().setActiveGrid(base.id)}
+        >
+          Back to {base.name} <kbd>PgDn</kbd>
+        </button>
+      )}
+    </section>
   )
 }
 
@@ -279,7 +377,7 @@ export function Inspector() {
           {/* The key resets the fields' typed text when another shape is picked or it is renamed. */}
           <ShapeFields key={`${shape.id}:${shape.name ?? ''}`} shape={shape} />
           <GridField shapes={selected} />
-          <BuildOnTop shape={shape} />
+          <RelativeGridSection shape={shape} />
           <LabelSection shapes={selected} />
         </>
       ) : selection.length > 1 ? (
@@ -291,6 +389,7 @@ export function Inspector() {
         </>
       ) : (
         <>
+          <BuildingOn />
           <h2>Controls</h2>
           <dl className="hints">
             {HINTS.map(([key, text]) => (

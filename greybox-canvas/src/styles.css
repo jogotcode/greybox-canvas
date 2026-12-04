@@ -596,3 +596,35 @@ select:focus-visible {
   margin-top: 2px;
   width: 100%;
 }
+
+/* A shape's relative grid in the side panel, and the "Building on" block. */
+
+.button-row {
+  display: flex;
+  gap: 6px;
+}
+
+.button-row .label-open {
+  flex: 1;
+}
+
+.building-on {
+  border-bottom: 1px solid var(--chrome-border);
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+}
+
+.building-on-name {
+  font-weight: 600;
+  margin: 0 0 2px;
+}
+
+.inspector .note {
+  font-size: 11px;
+  margin: 0 0 8px;
+}
+
+.relative-note {
+  font-size: 11px;
+  margin: 0 0 8px;
+}

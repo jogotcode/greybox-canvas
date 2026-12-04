@@ -127,8 +127,15 @@ the shape, named after it ("Top of Crate"), and switches to it, so the next shap
 - It stacks. Build on top of something that is itself on top of something, and changing the
   bottom shape moves the whole stack, as one undo step.
 - While you are on such a grid, the shape underneath and the rest of its grid show dimmed.
-- A shape has one top grid. Build on top a second time just goes back to it.
-- Its height cannot be typed; it always comes from the shape. It can be renamed or deleted.
+- A shape has one top grid, and it belongs to that shape. It is shown in the shape's properties,
+  under **Relative grid**, with its name, height and how many shapes are on it, and it is
+  renamed, visited and deleted from there. The Grids pop-out lists world grids only: Ground and
+  the ones you typed.
+- While you are on a top grid with nothing selected, the panel shows what you are building on
+  and a Back button to the grid that shape is on.
+- Its height cannot be typed; it always comes from the shape.
+- In the Grid dropdown, for moving shapes, top grids are listed apart from world grids, under
+  "On top of a shape". A shape is never offered its own top.
 - Deleting the shape underneath deletes nothing built on it. The grid stops following and stays
   where it was as an ordinary grid, and a message says so.
 - A shape cannot be moved onto its own top, or onto anything built up from it.
