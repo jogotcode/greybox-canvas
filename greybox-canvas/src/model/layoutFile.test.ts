@@ -437,3 +437,11 @@ test('rejects a room that its label makes too low', () => {
     rejected({ labels: [low], shapes: [{ ...boxShape, role: 'room', label: 'l_low' }] }),
   ).toContain('shapes[0]')
 })
+
+// --- Final review fixes ---
+
+test('rejects a wall thickness under 1 cm', () => {
+  expect(
+    rejected({ shapes: [{ ...boxShape, role: 'room', room: { wallThickness: 0.5 } }] }),
+  ).toContain('shapes[0]')
+})

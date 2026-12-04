@@ -236,3 +236,14 @@ test('labelSummary says what a label holds', () => {
   expect(labelSummary({ id: 'x', name: 'x', width: 600, depth: 20.5 })).toBe('W 600 · D 20.5')
   expect(labelSummary(pillar)).toBe('shape 100 x 100 · H 400')
 })
+
+// --- Final review fixes ---
+
+test('a room needs a wall thickness of at least 1 cm', () => {
+  const message = 'Walls must be at least 1 cm thick.'
+  expect(shapeProblem(room({ room: { wallThickness: 0 } }), [])).toBe(message)
+  expect(shapeProblem(room({ room: { wallThickness: -5 } }), [])).toBe(message)
+  expect(shapeProblem(room({ room: { wallThickness: NaN } }), [])).toBe(message)
+  expect(shapeProblem(room({ room: undefined }), [])).toBe(message)
+  expect(shapeProblem(room({ room: { wallThickness: 1 } }), [])).toBeNull()
+})

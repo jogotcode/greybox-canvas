@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import { useOnUnmount } from '../hooks/useOnUnmount'
 import { bounds } from '../model/geometry'
 import { labelOf, locksFor } from '../model/labels'
 import { isRoom } from '../model/room'
@@ -11,18 +12,6 @@ import { LabelSection } from './LabelSection'
 import { fieldCommit } from './numberField'
 
 const NO_LABELS: LabelDef[] = []
-
-/**
- * Runs the callback when the component goes away. A field uses it to apply text that was typed
- * but not yet confirmed, for example when another shape is clicked straight after typing.
- */
-function useOnUnmount(callback: () => void): void {
-  const latest = useRef(callback)
-  useEffect(() => {
-    latest.current = callback
-  })
-  useEffect(() => () => latest.current(), [])
-}
 
 interface NumberFieldProps {
   label: string

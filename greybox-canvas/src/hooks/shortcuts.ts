@@ -75,6 +75,12 @@ export function handleShortcut(e: ShortcutEvent, ctx: ShortcutContext): void {
     store.redo()
     return
   }
+  // The Labels pop-out is in front of the canvas. Undo and redo above still work, and Escape
+  // closes it; nothing else may reach the shapes behind it, least of all Delete.
+  if (store.labelMenuOpen) {
+    if (e.key === 'Escape') store.closeLabelMenu()
+    return
+  }
   if (ctrl && key === 'd') {
     e.preventDefault()
     store.duplicateShapes(store.selection)
@@ -100,9 +106,7 @@ export function handleShortcut(e: ShortcutEvent, ctx: ShortcutContext): void {
       else store.deleteShapes(store.selection)
       break
     case 'Escape':
-      // With the Labels pop-out open, Escape only closes it; the selection stays.
-      if (store.labelMenuOpen) store.closeLabelMenu()
-      else store.cancelCurrent()
+      store.cancelCurrent()
       break
     case 'ArrowLeft':
       e.preventDefault()

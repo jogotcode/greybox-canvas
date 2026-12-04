@@ -554,3 +554,34 @@ test('unlabelled blocks are unaffected', () => {
   expect(s().updateShapes({ [id]: { height: 10 } })).toBe(true)
   expect(shapeById(id).height).toBe(10)
 })
+
+// --- Final review fixes ---
+
+test('the store refuses a wall thickness under 1 cm', () => {
+  const id = s().addShape(box(100, 100))
+  s().setRoom([id], true)
+  expect(s().updateShapes({ [id]: { room: { wallThickness: -5 } } })).toBe(false)
+  expect(s().updateShapes({ [id]: { room: { wallThickness: 0 } } })).toBe(false)
+  expect(s().updateShapes({ [id]: { room: undefined } })).toBe(false)
+  expect(shapeById(id).room).toEqual({ wallThickness: 20 })
+  expect(s().message).toBe('Walls must be at least 1 cm thick.')
+})
+
+test('an undo that empties the selection closes the Labels pop-out', () => {
+  s().addShape(sq())
+  s().openLabelMenu()
+  s().undo()
+  expect(s().selection).toEqual([])
+  expect(s().labelMenuOpen).toBe(false)
+})
+
+test('a redo that leaves nothing selected closes the Labels pop-out', () => {
+  const id = s().addShape(sq())
+  s().deleteShapes([id])
+  s().undo()
+  s().select([id])
+  s().openLabelMenu()
+  s().redo()
+  expect(s().selection).toEqual([])
+  expect(s().labelMenuOpen).toBe(false)
+})

@@ -139,7 +139,11 @@ export function shapeProblem(shape: Shape, labels: LabelDef[]): string | null {
     }
   }
   if (isRoom(shape)) {
-    const problem = roomProblem(shape.footprint, shape.height, shape.room?.wallThickness ?? 0)
+    const thickness = shape.room?.wallThickness
+    if (thickness === undefined || !Number.isFinite(thickness) || thickness < MIN_MEASUREMENT) {
+      return 'Walls must be at least 1 cm thick.'
+    }
+    const problem = roomProblem(shape.footprint, shape.height, thickness)
     if (problem === 'walls') return 'Walls are too thick for this shape.'
     if (problem === 'height') return 'A room must be taller than twice its wall thickness.'
   }

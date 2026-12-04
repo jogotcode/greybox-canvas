@@ -150,3 +150,31 @@ test('Escape closes the pop-out and keeps the selection', () => {
   expect(s().selection).toEqual([id])
   expect(s().cancelToken).toBe(token)
 })
+
+// --- Final review fixes ---
+
+test('with the Labels pop-out open, keys that change the layout do nothing', () => {
+  const id = s().addShape(sq())
+  s().openLabelMenu()
+  press('Backspace')
+  press('Delete')
+  press('ArrowRight')
+  press('d', { ctrlKey: true })
+  press('p')
+  expect(s().doc.shapes).toHaveLength(1)
+  expect(s().doc.shapes[0].position).toEqual([100, 100])
+  expect(s().selection).toEqual([id])
+  expect(s().tool).toBe('select')
+  expect(s().labelMenuOpen).toBe(true)
+})
+
+test('undo and redo still work with the Labels pop-out open', () => {
+  const id = s().addShape(sq())
+  s().addLabel({ name: 'tall wall', height: 500 }, [id])
+  s().openLabelMenu()
+  press('z', { ctrlKey: true })
+  expect(s().doc.labels ?? []).toEqual([])
+  expect(s().labelMenuOpen).toBe(true)
+  press('z', { ctrlKey: true, shiftKey: true })
+  expect(s().doc.labels).toHaveLength(1)
+})

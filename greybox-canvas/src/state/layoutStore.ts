@@ -362,12 +362,15 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       if (past.length === 0 || gestureActive) return
       // The grid size is a view setting, not part of history, so it carries over.
       const previous = { ...past[past.length - 1], gridSize: doc.gridSize }
+      const kept = existing(previous, selection)
       set({
         doc: previous,
         past: past.slice(0, -1),
         future: [doc, ...future],
-        selection: existing(previous, selection),
+        selection: kept,
         selectedVertex: null,
+        // The pop-out belongs to the selection, so it goes when the selection does.
+        labelMenuOpen: kept.length > 0 && get().labelMenuOpen,
       })
     },
 
@@ -375,12 +378,14 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       const { past, future, doc, selection, gestureActive } = get()
       if (future.length === 0 || gestureActive) return
       const next = { ...future[0], gridSize: doc.gridSize }
+      const kept = existing(next, selection)
       set({
         doc: next,
         past: [...past, doc],
         future: future.slice(1),
-        selection: existing(next, selection),
+        selection: kept,
         selectedVertex: null,
+        labelMenuOpen: kept.length > 0 && get().labelMenuOpen,
       })
     },
 

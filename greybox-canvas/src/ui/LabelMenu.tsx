@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useOnUnmount } from '../hooks/useOnUnmount'
 import { formatCm } from '../model/format'
 import { bounds } from '../model/geometry'
 import { allRooms, commonLabel, isShapeLabel, labelSummary } from '../model/labels'
@@ -42,6 +43,11 @@ function EditField({ label, unit, initial, onCommit }: EditFieldProps) {
     if (text.trim() === initial) return
     if (!onCommit(text)) setText(initial)
   }
+  // Closing the pop-out by clicking outside removes the box before it loses focus, so what was
+  // typed is applied here instead. Applying the same text twice changes nothing the second time.
+  useOnUnmount(() => {
+    if (text.trim() !== initial) onCommit(text)
+  })
   return (
     <label className="field">
       <span>{label}</span>
