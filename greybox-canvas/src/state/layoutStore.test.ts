@@ -585,3 +585,260 @@ test('a redo that leaves nothing selected closes the Labels pop-out', () => {
   expect(s().selection).toEqual([])
   expect(s().labelMenuOpen).toBe(false)
 })
+
+// --- Grid layers ---
+
+const active = () => s().doc.activeGrid ?? 'ground'
+const LEVEL1 = { name: 'Level 1', height: 300 }
+
+test('addGrid makes a grid and switches to it', () => {
+  const id = s().addGrid(LEVEL1)
+  expect(id).toMatch(/^g_/)
+  expect(s().doc.grids).toEqual([{ id, name: 'Level 1', height: 300 }])
+  expect(s().doc.activeGrid).toBe(id)
+})
+
+test('addGrid is one undo step and the active grid falls back', () => {
+  s().addGrid(LEVEL1)
+  s().undo()
+  expect('grids' in s().doc).toBe(false)
+  expect('activeGrid' in s().doc).toBe(false)
+})
+
+test('addGrid refuses a taken name or height', () => {
+  s().addGrid(LEVEL1)
+  const before = s().doc
+  expect(s().addGrid({ name: 'level 1', height: 500 })).toBeNull()
+  expect(s().message).toBe('There is already a grid called level 1.')
+  expect(s().addGrid({ name: 'x', height: 300 })).toBeNull()
+  expect(s().message).toBe('Level 1 is already at 300 cm. Pick another height.')
+  expect(s().doc).toBe(before)
+})
+
+test('addGrid rounds the height', () => {
+  s().addGrid({ name: 'a', height: 250.04 })
+  expect(s().doc.grids![0].height).toBe(250)
+})
+
+test('a new shape lands on the active grid at its height', () => {
+  const ground = s().addShape(sq())
+  expect('grid' in shapeById(ground)).toBe(false)
+  expect(shapeById(ground).elevation).toBe(0)
+  const grid = s().addGrid(LEVEL1)!
+  const id = s().addShape(sq())
+  expect(shapeById(id).grid).toBe(grid)
+  expect(shapeById(id).elevation).toBe(300)
+})
+
+test('setActiveGrid switches and clears what cannot stay selected', () => {
+  const grid = s().addGrid(LEVEL1)!
+  s().setActiveGrid('ground')
+  const id = s().addShape(sq())
+  s().setPenPoints([[0, 0]])
+  s().setSelectedVertex(1)
+  const steps = s().past.length
+  s().setActiveGrid(grid)
+  expect(active()).toBe(grid)
+  expect(s().selection).toEqual([])
+  expect(s().penPoints).toEqual([])
+  expect(s().selectedVertex).toBeNull()
+  expect(s().past.length).toBe(steps)
+  expect(shapeById(id)).toBeDefined()
+})
+
+test('setActiveGrid is ignored for an unknown grid and during a gesture', () => {
+  const grid = s().addGrid(LEVEL1)!
+  const before = s().doc
+  s().setActiveGrid('nope')
+  expect(s().doc).toBe(before)
+  s().beginGesture()
+  s().setActiveGrid('ground')
+  expect(active()).toBe(grid)
+  s().endGesture()
+})
+
+test('select keeps only shapes on the active grid', () => {
+  const ground = s().addShape(sq())
+  s().addGrid(LEVEL1)
+  const upper = s().addShape(sq())
+  s().select([ground, upper])
+  expect(s().selection).toEqual([upper])
+})
+
+test('stepActiveGrid moves by height and stops at the ends', () => {
+  const l1 = s().addGrid(LEVEL1)!
+  const roof = s().addGrid({ name: 'Roof', height: 600 })!
+  s().setActiveGrid('ground')
+  s().stepActiveGrid(-1)
+  expect(active()).toBe('ground')
+  s().stepActiveGrid(1)
+  expect(active()).toBe(l1)
+  s().stepActiveGrid(1)
+  expect(active()).toBe(roof)
+  s().stepActiveGrid(1)
+  expect(active()).toBe(roof)
+})
+
+test("updateGrid moves the grid's shapes with it", () => {
+  const grid = s().addGrid(LEVEL1)!
+  const id = s().addShape(sq())
+  s().updateShapes({ [id]: { elevation: 350 } })
+  expect(s().updateGrid(grid, { height: 400 })).toBe(true)
+  expect(s().doc.grids![0].height).toBe(400)
+  expect(shapeById(id).elevation).toBe(450)
+  s().undo()
+  expect(s().doc.grids![0].height).toBe(300)
+  expect(shapeById(id).elevation).toBe(350)
+})
+
+test('updateGrid renames, and refuses a taken name or height', () => {
+  const grid = s().addGrid(LEVEL1)!
+  s().addGrid({ name: 'Roof', height: 600 })
+  expect(s().updateGrid(grid, { name: ' First floor ' })).toBe(true)
+  expect(s().doc.grids![0].name).toBe('First floor')
+  expect(s().updateGrid(grid, { height: 0 })).toBe(false)
+  expect(s().message).toBe('Ground is already at 0. Pick another height.')
+  expect(s().updateGrid(grid, { name: 'roof' })).toBe(false)
+  expect(s().message).toBe('There is already a grid called roof.')
+  expect(s().doc.grids![0]).toEqual({ id: grid, name: 'First floor', height: 300 })
+})
+
+test('updateGrid cannot touch Ground', () => {
+  s().addGrid(LEVEL1)
+  const before = s().doc
+  expect(s().updateGrid('ground', { height: 50 })).toBe(false)
+  expect(s().doc).toBe(before)
+})
+
+test('deleteGrid removes the grid and its shapes in one step', () => {
+  const kept = s().addShape(sq())
+  const grid = s().addGrid(LEVEL1)!
+  const a = s().addShape(sq())
+  const b = s().addShape(sq())
+  s().deleteGrid(grid)
+  expect(s().doc.shapes.map((sh) => sh.id)).toEqual([kept])
+  expect('grids' in s().doc).toBe(false)
+  expect(s().message).toBe('Deleted grid Level 1 and 2 shapes.')
+  s().undo()
+  expect(s().doc.grids).toHaveLength(1)
+  expect(shapeById(a)).toBeDefined()
+  expect(shapeById(b)).toBeDefined()
+})
+
+test('deleteGrid words the message for one shape and for none', () => {
+  const one = s().addGrid(LEVEL1)!
+  s().addShape(sq())
+  s().deleteGrid(one)
+  expect(s().message).toBe('Deleted grid Level 1 and 1 shape.')
+  const none = s().addGrid({ name: 'Empty', height: 900 })!
+  s().deleteGrid(none)
+  expect(s().message).toBe('Deleted grid Empty.')
+})
+
+test('deleting the active grid empties the selection', () => {
+  const grid = s().addGrid(LEVEL1)!
+  s().addShape(sq())
+  expect(s().selection).toHaveLength(1)
+  s().deleteGrid(grid)
+  expect(s().selection).toEqual([])
+  expect(active()).toBe('ground')
+})
+
+test('deleteGrid cannot remove Ground', () => {
+  s().addShape(sq())
+  const before = s().doc
+  s().deleteGrid('ground')
+  expect(s().doc).toBe(before)
+})
+
+test('moveToGrid keeps height above the grid and drops the shape from the selection', () => {
+  const id = s().addShape(sq())
+  s().updateShapes({ [id]: { elevation: 50 } })
+  const grid = s().addGrid(LEVEL1)!
+  s().setActiveGrid('ground')
+  s().select([id])
+  const steps = s().past.length
+  expect(s().moveToGrid([id], grid)).toBe(true)
+  expect(shapeById(id).grid).toBe(grid)
+  expect(shapeById(id).elevation).toBe(350)
+  expect(s().selection).toEqual([])
+  expect(s().past.length).toBe(steps + 1)
+})
+
+test('moveToGrid is refused for an unknown grid', () => {
+  const id = s().addShape(sq())
+  const before = s().doc
+  expect(s().moveToGrid([id], 'nope')).toBe(false)
+  expect(s().doc).toBe(before)
+})
+
+test('duplicate stays on the same grid', () => {
+  const grid = s().addGrid(LEVEL1)!
+  const id = s().addShape(sq())
+  const [copy] = s().duplicateShapes([id])
+  expect(shapeById(copy).grid).toBe(grid)
+  expect(shapeById(copy).elevation).toBe(300)
+  expect(s().selection).toEqual([copy])
+})
+
+test('an undo that removes the active grid falls to the next one below', () => {
+  const l1 = s().addGrid(LEVEL1)!
+  s().addGrid({ name: 'Roof', height: 600 })
+  s().undo()
+  expect(active()).toBe(l1)
+  s().undo()
+  expect(active()).toBe('ground')
+})
+
+test('an undo never leaves a shape from another grid selected', () => {
+  const id = s().addShape(sq())
+  const grid = s().addGrid(LEVEL1)!
+  s().setActiveGrid('ground')
+  s().moveToGrid([id], grid)
+  s().setActiveGrid(grid)
+  s().select([id])
+  expect(s().selection).toEqual([id])
+  s().undo()
+  expect('grid' in shapeById(id)).toBe(false)
+  expect(active()).toBe(grid)
+  expect(s().selection).toEqual([])
+})
+
+test('the active grid is not part of history', () => {
+  s().addGrid(LEVEL1)
+  s().setActiveGrid('ground')
+  s().addShape(sq())
+  s().undo()
+  expect(active()).toBe('ground')
+  s().redo()
+  expect(active()).toBe('ground')
+})
+
+test('a label edit still checks shapes on hidden grids', () => {
+  s().addGrid(LEVEL1)
+  const id = s().addShape(sq())
+  const labelId = s().addLabel({ name: 'h', height: 300 }, [id])!
+  s().setRoom([id], true)
+  s().setActiveGrid('ground')
+  const before = s().doc
+  expect(s().updateLabel(labelId, { height: 30 })).toBe(false)
+  expect(s().doc).toBe(before)
+  expect(s().updateLabel(labelId, { height: 400 })).toBe(true)
+  expect(shapeById(id).height).toBe(400)
+})
+
+test('grid menu flag', () => {
+  s().addShape(sq())
+  s().openLabelMenu()
+  s().openGridMenu()
+  expect(s().gridMenuOpen).toBe(true)
+  expect(s().labelMenuOpen).toBe(false)
+  s().openLabelMenu()
+  expect(s().gridMenuOpen).toBe(false)
+  s().openGridMenu()
+  s().closeGridMenu()
+  expect(s().gridMenuOpen).toBe(false)
+  s().openGridMenu()
+  s().newDocument()
+  expect(s().gridMenuOpen).toBe(false)
+})

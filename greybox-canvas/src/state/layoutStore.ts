@@ -1,6 +1,22 @@
 import { create } from 'zustand'
 import { polygonProblem, recenter, rotatePoint } from '../model/geometry'
-import { newLabelId, newShapeId } from '../model/ids'
+import {
+  GROUND_ID,
+  activeGrid,
+  gridAbove,
+  gridBelow,
+  gridById,
+  gridHeightProblem,
+  gridIdOf,
+  gridNameProblem,
+  moveShapesToGrid,
+  resolveActive,
+  roundHeight,
+  withActiveGrid,
+  withGridHeight,
+  withoutGrid,
+} from '../model/grids'
+import { newGridId, newLabelId, newShapeId } from '../model/ids'
 import {
   applyLabel,
   isShapeLabel,
@@ -16,10 +32,11 @@ import {
   DEFAULT_ELEVATION,
   DEFAULT_HEIGHT,
   DEFAULT_WALL_THICKNESS,
+  docGrids,
   docLabels,
   emptyDocument,
 } from '../model/types'
-import type { LabelDef, LayoutDocument, Shape, Tool, Vec2 } from '../model/types'
+import type { GridDef, LabelDef, LayoutDocument, Shape, Tool, Vec2 } from '../model/types'
 
 const HISTORY_LIMIT = 200
 const MESSAGE_MS = 2500
@@ -47,6 +64,8 @@ export interface LayoutState {
   penPoints: Vec2[]
   /** True while the Labels pop-out is showing. */
   labelMenuOpen: boolean
+  /** True while the Grids pop-out is showing. Only one pop-out is open at a time. */
+  gridMenuOpen: boolean
   /**
    * Why the latest updateShapes or setFootprint was refused on account of a label or a room, or
    * null. A tool that shows its own text for a refusal should prefer this when it is set.
@@ -57,8 +76,12 @@ export interface LayoutState {
   setActivePreset(id: PresetId): void
   /** Changes the grid for future snapping. Existing shapes are not moved. Not undoable. */
   setGridSize(size: number): void
+  /** Selects shapes. Only shapes on the active grid can be selected; other ids are dropped. */
   select(ids: string[]): void
-  /** Adds a shape, selects it, and returns its new id. */
+  /**
+   * Adds a shape on the active grid, selects it, and returns its new id. The elevation it is
+   * given is taken as its height above that grid.
+   */
   addShape(shape: Omit<Shape, 'id'>): string
   /** Call once at the start of a drag. Records one undo step for the whole gesture. */
   beginGesture(): void
@@ -96,6 +119,23 @@ export interface LayoutState {
   cancelCurrent(): void
   openLabelMenu(): void
   closeLabelMenu(): void
+  openGridMenu(): void
+  closeGridMenu(): void
+  /**
+   * Makes a grid the one being worked on. Not an undo step. Whatever is selected leaves the
+   * selection, since it is on another grid. Ignored for an unknown grid and during a drag.
+   */
+  setActiveGrid(id: string): void
+  /** Makes the next grid up (1) or down (-1) by height active. Does nothing at the ends. */
+  stepActiveGrid(direction: 1 | -1): void
+  /** Makes a grid and switches to it. Returns its id, or null (with a message) if refused. */
+  addGrid(grid: { name: string; height: number }): string | null
+  /** Renames a grid or moves it, taking every shape on it along. Ground cannot be changed. */
+  updateGrid(id: string, changes: { name?: string; height?: number }): boolean
+  /** Deletes a grid and every shape on it, as one undo step. Ground cannot be deleted. */
+  deleteGrid(id: string): void
+  /** Puts shapes on another grid, keeping each one's height above its grid. */
+  moveToGrid(shapeIds: string[], gridId: string): boolean
   /**
    * Makes a label and gives it to the shapes named. Returns its id, or null (with a message)
    * if the name or contents are not allowed or a shape could not take it. One undo step.
@@ -202,6 +242,35 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     return ids.filter((id) => present.has(id))
   }
 
+  /** The ids that name shapes on the layout's active grid: the only ones that may be selected. */
+  const onActive = (doc: LayoutDocument, ids: string[]) => {
+    if (ids.length === 0) return ids
+    const active = activeGrid(doc).id
+    const gridOf = new Map(doc.shapes.map((sh) => [sh.id, gridIdOf(sh)]))
+    return ids.filter((id) => gridOf.get(id) === active)
+  }
+
+  /** Carries the active grid into a layout taken from history, where it is not recorded. */
+  const carryActive = (target: LayoutDocument, from: LayoutDocument): LayoutDocument => {
+    const active = activeGrid(from)
+    return withActiveGrid(target, resolveActive(target, active.id, active.height))
+  }
+
+  /**
+   * Call after the layout's grids or the active grid changed. Drops from the selection whatever
+   * is no longer on the active grid, and abandons a Pen outline if the active grid moved on.
+   */
+  const settleAfterGridChange = (activeBefore: string) => {
+    const { doc, selection } = get()
+    const kept = onActive(doc, selection)
+    set({
+      selection: kept,
+      selectedVertex: null,
+      labelMenuOpen: kept.length > 0 && get().labelMenuOpen,
+      ...(activeGrid(doc).id !== activeBefore ? { penPoints: [] } : {}),
+    })
+  }
+
   return {
     doc: emptyDocument(),
     selection: [],
@@ -217,23 +286,33 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     gestureActive: false,
     penPoints: [],
     labelMenuOpen: false,
+    gridMenuOpen: false,
     lastRefusal: null,
 
     setTool: (tool) => set({ tool, selectedVertex: null, penPoints: [] }),
     setActivePreset: (activePreset) => set({ activePreset }),
     setGridSize: (gridSize) => set({ doc: { ...get().doc, gridSize } }),
-    select: (ids) =>
+    select: (ids) => {
+      const kept = onActive(get().doc, ids)
       set({
-        selection: ids,
+        selection: kept,
         selectedVertex: null,
-        labelMenuOpen: ids.length > 0 && get().labelMenuOpen,
-      }),
+        labelMenuOpen: kept.length > 0 && get().labelMenuOpen,
+      })
+    },
 
     addShape: (shape) => {
       const id = newShapeId()
       record()
       const { doc } = get()
-      set({ doc: { ...doc, shapes: [...doc.shapes, { ...shape, id }] }, selection: [id] })
+      const grid = activeGrid(doc)
+      const { grid: _given, ...rest } = shape
+      const placed: Shape = { ...rest, id }
+      if (grid.id !== GROUND_ID) {
+        placed.grid = grid.id
+        placed.elevation = Math.round((shape.elevation + grid.height) * 1000) / 1000 + 0
+      }
+      set({ doc: { ...doc, shapes: [...doc.shapes, placed] }, selection: [id] })
       return id
     },
 
@@ -360,9 +439,10 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     undo: () => {
       const { past, future, doc, selection, gestureActive } = get()
       if (past.length === 0 || gestureActive) return
-      // The grid size is a view setting, not part of history, so it carries over.
-      const previous = { ...past[past.length - 1], gridSize: doc.gridSize }
-      const kept = existing(previous, selection)
+      // The grid size and the active grid are view settings, not part of history, so they
+      // carry over. If the active grid does not exist back then, the next one below takes over.
+      const previous = carryActive({ ...past[past.length - 1], gridSize: doc.gridSize }, doc)
+      const kept = onActive(previous, selection)
       set({
         doc: previous,
         past: past.slice(0, -1),
@@ -377,8 +457,8 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     redo: () => {
       const { past, future, doc, selection, gestureActive } = get()
       if (future.length === 0 || gestureActive) return
-      const next = { ...future[0], gridSize: doc.gridSize }
-      const kept = existing(next, selection)
+      const next = carryActive({ ...future[0], gridSize: doc.gridSize }, doc)
+      const kept = onActive(next, selection)
       set({
         doc: next,
         past: [...past, doc],
@@ -400,6 +480,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         gestureActive: false,
         penPoints: [],
         labelMenuOpen: false,
+        gridMenuOpen: false,
         lastRefusal: null,
       })
     },
@@ -420,8 +501,83 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     cancelCurrent: () =>
       set({ cancelToken: get().cancelToken + 1, shapeMenuAt: null, selectedVertex: null }),
 
-    openLabelMenu: () => set({ labelMenuOpen: true }),
+    openLabelMenu: () => set({ labelMenuOpen: true, gridMenuOpen: false }),
     closeLabelMenu: () => set({ labelMenuOpen: false }),
+    openGridMenu: () => set({ gridMenuOpen: true, labelMenuOpen: false, shapeMenuAt: null }),
+    closeGridMenu: () => set({ gridMenuOpen: false }),
+
+    setActiveGrid: (id) => {
+      const { doc, gestureActive } = get()
+      const before = activeGrid(doc).id
+      if (gestureActive || id === before || !gridById(doc, id)) return
+      set({ doc: withActiveGrid(doc, id) })
+      settleAfterGridChange(before)
+    },
+
+    stepActiveGrid: (direction) => {
+      const { doc } = get()
+      const current = activeGrid(doc).id
+      const target = direction > 0 ? gridAbove(doc, current) : gridBelow(doc, current)
+      if (target) get().setActiveGrid(target.id)
+    },
+
+    addGrid: (grid) => {
+      const { doc } = get()
+      const grids = docGrids(doc)
+      const problem = gridNameProblem(grid.name, grids) ?? gridHeightProblem(grid.height, grids)
+      if (problem) {
+        refuse(problem)
+        return null
+      }
+      const def: GridDef = {
+        id: newGridId(),
+        name: grid.name.trim(),
+        height: roundHeight(grid.height),
+      }
+      const before = activeGrid(doc).id
+      if (!commit(withActiveGrid({ ...doc, grids: [...grids, def] }, def.id), [])) return null
+      settleAfterGridChange(before)
+      return def.id
+    },
+
+    updateGrid: (id, changes) => {
+      const { doc } = get()
+      const grids = docGrids(doc)
+      const grid = grids.find((g) => g.id === id)
+      if (!grid) return false
+      const name = changes.name !== undefined ? changes.name.trim() : grid.name
+      const height = changes.height !== undefined ? changes.height : grid.height
+      const problem = gridNameProblem(name, grids, id) ?? gridHeightProblem(height, grids, id)
+      if (problem) return refuse(problem)
+      const renamed = {
+        ...doc,
+        grids: grids.map((g) => (g.id === id ? { ...g, name } : g)),
+      }
+      return commit(withGridHeight(renamed, id, height), [])
+    },
+
+    deleteGrid: (id) => {
+      const { doc } = get()
+      const grid = docGrids(doc).find((g) => g.id === id)
+      if (!grid) return
+      const before = activeGrid(doc).id
+      const { doc: next, removed } = withoutGrid(doc, id)
+      if (!commit(next, [])) return
+      settleAfterGridChange(before)
+      const shapes = removed === 1 ? '1 shape' : `${removed} shapes`
+      get().showMessage(
+        removed === 0 ? `Deleted grid ${grid.name}.` : `Deleted grid ${grid.name} and ${shapes}.`,
+      )
+    },
+
+    moveToGrid: (shapeIds, gridId) => {
+      const { doc } = get()
+      if (!gridById(doc, gridId)) return false
+      const before = activeGrid(doc).id
+      if (!commit(moveShapesToGrid(doc, existing(doc, shapeIds), gridId), [])) return false
+      settleAfterGridChange(before)
+      return true
+    },
 
     addLabel: (label, assignTo) => {
       const { doc } = get()
