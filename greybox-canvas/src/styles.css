@@ -628,3 +628,15 @@ select:focus-visible {
   font-size: 11px;
   margin: 0 0 8px;
 }
+
+/* Long names in a full-width button are cut with an ellipsis instead of spilling out. */
+.label-open .clip {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.building-on .build-on-top {
+  max-width: 100%;
+}

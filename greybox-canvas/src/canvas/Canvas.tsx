@@ -3,7 +3,7 @@ import type { KonvaEventObject } from 'konva/lib/Node'
 import { useEffect, useRef, useState } from 'react'
 import { Layer, Stage } from 'react-konva'
 import { toLocal } from '../model/geometry'
-import { activeShapes, dimmedShapes } from '../model/grids'
+import { activeGrid, activeShapes, dimmedShapes } from '../model/grids'
 import { drawOrder, pointInPolygon, roomInner } from '../model/room'
 import { useLayoutStore } from '../state/layoutStore'
 import { EditPointsTool } from './EditPointsTool'
@@ -38,6 +38,8 @@ export function Canvas() {
   // Only the active grid's shapes can be seen in full and touched. The grid below shows dimmed.
   const shapes = activeShapes(doc)
   const dimmed = dimmedShapes(doc)
+  // On a relative grid, the shape being built on is picked out among the dimmed ones.
+  const supportId = activeGrid(doc).on
   const selection = useLayoutStore((s) => s.selection)
   const setCursorWorld = useLayoutStore((s) => s.setCursorWorld)
   const openShapeMenu = useLayoutStore((s) => s.openShapeMenu)
@@ -157,7 +159,14 @@ export function Canvas() {
         <GridLayer viewport={viewport} width={size.width} height={size.height} gridSize={gridSize} />
         <Layer>
           {drawOrder(dimmed).map((shape) => (
-            <ShapeNode key={shape.id} shape={shape} selected={false} draggable={false} dimmed />
+            <ShapeNode
+              key={shape.id}
+              shape={shape}
+              selected={false}
+              draggable={false}
+              dimmed
+              support={shape.id === supportId}
+            />
           ))}
           {drawOrder(shapes).map((shape) => (
             <ShapeNode

@@ -210,3 +210,9 @@ to the top. Shapes are not moved by this; their elevations are taken as true.
 ## Later phase this leaves room for
 
 - Phase three adds a per-shape origin and relative x, y, z. Nothing here uses or blocks it.
+
+## Amended
+
+Where relative grids are listed and managed was changed afterward by
+`2026-12-04-relative-grids-in-properties-design.md`: they are no longer in the Grids pop-out and
+are managed from the properties of their shape. The rules for how they behave are unchanged.

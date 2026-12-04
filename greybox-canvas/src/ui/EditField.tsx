@@ -9,7 +9,10 @@ interface EditFieldProps {
   onCommit(text: string): boolean
 }
 
-/** A text box in the pop-out: applies on Enter or when it loses focus, reverts on Escape. */
+/**
+ * A text box, used in the pop-outs and the side panel: applies on Enter or when it loses focus,
+ * reverts on Escape.
+ */
 export function EditField({ label, unit, initial, onCommit }: EditFieldProps) {
   const [text, setText] = useState(initial)
   const commit = () => {

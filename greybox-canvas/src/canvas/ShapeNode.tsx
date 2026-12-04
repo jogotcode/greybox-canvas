@@ -10,10 +10,14 @@ interface ShapeNodeProps {
   draggable: boolean
   /** True for a shape on the grid below the active one: shown faintly, and not touchable. */
   dimmed?: boolean
+  /** True for the dimmed shape that the active relative grid is built on: outlined to stand out. */
+  support?: boolean
 }
 
 /** How visible a dimmed shape is next to a normal one. */
 const DIMMED = 0.3
+/** The same for the shape being built on, which is shown a little stronger than its neighbours. */
+const SUPPORT = 0.55
 /** How strongly a room's floor is tinted with the room's color. */
 const FLOOR_OPACITY = 0.2
 
@@ -27,7 +31,13 @@ const trace = (ctx: Context, points: Vec2[]) => {
  * One shape, drawn in its own local space and placed by position and rotation. A block is a
  * filled polygon. A room is its walls, with the floor inside shown as a light tint.
  */
-export function ShapeNode({ shape, selected, draggable, dimmed = false }: ShapeNodeProps) {
+export function ShapeNode({
+  shape,
+  selected,
+  draggable,
+  dimmed = false,
+  support = false,
+}: ShapeNodeProps) {
   const inner = roomInner(shape)
   const outer = shape.footprint
   // Winding the inside the opposite way to the outside makes it a hole in the fill.
@@ -78,9 +88,11 @@ export function ShapeNode({ shape, selected, draggable, dimmed = false }: ShapeN
       points={shape.footprint.flat()}
       closed
       fill={shape.color}
-      opacity={dimmed ? 0.9 * DIMMED : 0.9}
-      stroke={selected ? '#ffd166' : '#f2f6fb'}
-      strokeWidth={selected ? 2 : dimmed ? 0.75 : 1.25}
+      opacity={dimmed ? 0.9 * (support ? SUPPORT : DIMMED) : 0.9}
+      stroke={selected || support ? '#ffd166' : '#f2f6fb'}
+      strokeWidth={selected ? 2 : support ? 1.5 : dimmed ? 0.75 : 1.25}
+      dash={support ? [6, 4] : undefined}
+      dashEnabled={support}
       strokeScaleEnabled={false}
       lineJoin="round"
       draggable={draggable && !dimmed}

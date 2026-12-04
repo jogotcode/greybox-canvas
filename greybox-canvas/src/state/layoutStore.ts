@@ -3,6 +3,7 @@ import { polygonProblem, recenter, rotatePoint } from '../model/geometry'
 import {
   GROUND_ID,
   activeGrid,
+  baseGridOf,
   gridById,
   gridOn,
   hasUnsavableNumber,
@@ -153,6 +154,12 @@ export interface LayoutState {
    * active grid.
    */
   buildOnTop(shapeId: string): string | null
+  /**
+   * Leaves the active relative grid for the grid its shape is on, and selects that shape, so
+   * its properties, where the relative grid is managed, are what the panel shows next. Does
+   * nothing on a plain grid.
+   */
+  backToSupport(): void
   /**
    * Makes a label and gives it to the shapes named. Returns its id, or null (with a message)
    * if the name or contents are not allowed or a shape could not take it. One undo step.
@@ -661,6 +668,15 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       return commit(withActiveGrid({ ...doc, grids: [...grids, def] }, def.id), [])
         ? def.id
         : null
+    },
+
+    backToSupport: () => {
+      const { doc } = get()
+      const grid = activeGrid(doc)
+      const base = baseGridOf(doc, grid)
+      if (grid.on === undefined || !base) return
+      get().setActiveGrid(base.id)
+      get().select([grid.on])
     },
 
     addLabel: (label, assignTo) => {

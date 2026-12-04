@@ -167,7 +167,7 @@ function RelativeGridSection({ shape }: { shape: Shape }) {
             <span>Height</span>
             <input type="text" value={formatCm(grid.height)} readOnly aria-readonly="true" />
             <span className="unit">cm</span>
-            <span className="from">follows the top of this shape</span>
+            <span className="from">follows this shape's top</span>
           </label>
           <p className="dim note">
             {count} {count === 1 ? 'shape' : 'shapes'} on it
@@ -207,8 +207,9 @@ function RelativeGridSection({ shape }: { shape: Shape }) {
 
 /**
  * Shown with nothing selected while a relative grid is active: which shape is being built on,
- * and the way back to the grid that shape is on. The shape itself is dimmed and cannot be
- * selected from here, so this is where its relative grid is left from.
+ * and the way back to it. The shape itself is dimmed and cannot be selected from here, and
+ * several shapes may share its name, so Back goes to its grid and selects it: its properties,
+ * where this relative grid is renamed and deleted, are then what the panel shows.
  */
 function BuildingOn() {
   const doc = useLayoutStore((s) => s.doc)
@@ -226,10 +227,10 @@ function BuildingOn() {
         <button
           type="button"
           className="label-open build-on-top"
-          title="Go back to the grid this shape is on (Page Down)"
-          onClick={() => useLayoutStore.getState().setActiveGrid(base.id)}
+          title="Go back to the grid this shape is on and select the shape, to manage its relative grid"
+          onClick={() => useLayoutStore.getState().backToSupport()}
         >
-          Back to {base.name} <kbd>PgDn</kbd>
+          <span className="clip">Back to {supportName(doc, grid)}</span>
         </button>
       )}
     </section>

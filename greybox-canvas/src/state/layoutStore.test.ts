@@ -1166,3 +1166,35 @@ test('building on a top that is too far to save is refused', () => {
   expect(s().buildOnTop(id)).toBeNull()
   expect(s().doc).toBe(before)
 })
+
+// --- Final review fixes: relative grids in the object's properties ---
+
+test('backToSupport leaves a relative grid for the grid its shape is on and selects that shape', () => {
+  s().addShape(crate())
+  const id = s().addShape(crate())
+  s().buildOnTop(id)
+  s().addShape(sq())
+  s().backToSupport()
+  expect(active()).toBe('ground')
+  expect(s().selection).toEqual([id])
+})
+
+test('backToSupport in a stack goes down one level', () => {
+  const a = s().addShape(crate())
+  const topA = s().buildOnTop(a)!
+  const b = s().addShape(block(50))
+  s().buildOnTop(b)
+  s().backToSupport()
+  expect(active()).toBe(topA)
+  expect(s().selection).toEqual([b])
+})
+
+test('backToSupport does nothing on a plain grid', () => {
+  const id = s().addShape(crate())
+  s().addGrid(LEVEL1)
+  const before = s().doc
+  s().backToSupport()
+  expect(s().doc).toBe(before)
+  expect(s().selection).toEqual([])
+  expect(shapeById(id)).toBeDefined()
+})
