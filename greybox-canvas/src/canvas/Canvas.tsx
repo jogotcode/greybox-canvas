@@ -2,6 +2,8 @@ import Konva from 'konva'
 import type { KonvaEventObject } from 'konva/lib/Node'
 import { useEffect, useRef, useState } from 'react'
 import { Layer, Stage } from 'react-konva'
+import { toLocal } from '../model/geometry'
+import { drawOrder, pointInPolygon, roomInner } from '../model/room'
 import { useLayoutStore } from '../state/layoutStore'
 import { EditPointsTool } from './EditPointsTool'
 import { GridLayer } from './GridLayer'
@@ -113,10 +115,19 @@ export function Canvas() {
     setCursorWorld(pointer ? screenToWorld(viewport, [pointer.x, pointer.y]) : null)
   }
 
-  // Right-click on empty canvas opens the shape menu at the pointer.
+  // Right-click on empty canvas, or on the floor of a room, opens the shape menu at the pointer.
   const onContextMenu = (e: KonvaEventObject<PointerEvent>) => {
     e.evt.preventDefault()
-    if (e.target === stageRef.current) openShapeMenu([e.evt.clientX, e.evt.clientY])
+    const stage = stageRef.current
+    if (!stage) return
+    let open = e.target === stage
+    if (!open && e.target.hasName('shape')) {
+      const shape = shapes.find((sh) => sh.id === e.target.id())
+      const inner = shape ? roomInner(shape) : null
+      const p = stage.getRelativePointerPosition()
+      open = !!shape && !!inner && !!p && pointInPolygon(toLocal(shape, [p.x, p.y]), inner)
+    }
+    if (open) openShapeMenu([e.evt.clientX, e.evt.clientY])
   }
 
   const toolProps: ToolProps = { stageRef, scale: viewport.scale, spaceHeld }
@@ -141,7 +152,7 @@ export function Canvas() {
       >
         <GridLayer viewport={viewport} width={size.width} height={size.height} gridSize={gridSize} />
         <Layer>
-          {shapes.map((shape) => (
+          {drawOrder(shapes).map((shape) => (
             <ShapeNode
               key={shape.id}
               shape={shape}

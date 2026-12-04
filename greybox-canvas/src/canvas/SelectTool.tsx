@@ -6,9 +6,11 @@ import { useAltKey } from '../hooks/useAltKey'
 import { useOnCancel } from '../hooks/useOnCancel'
 import { formatCm } from '../model/format'
 import { bakeScale, bounds, isAxisAlignedRect, toWorld } from '../model/geometry'
+import { labelOf, locksFor, shapeCaption } from '../model/labels'
+import { boxSelects, isRoom, roomAt } from '../model/room'
 import { ROTATION_STEP, roundFree, snapPoint } from '../model/snap'
 import { resolveResize, resolveRotation } from '../model/transform'
-import type { Shape, Vec2 } from '../model/types'
+import type { LabelDef, Shape, Vec2 } from '../model/types'
 import { useLayoutStore } from '../state/layoutStore'
 import { DimensionLabel } from './DimensionLabel'
 import { isToolPress, pointerWorld } from './toolProps'
@@ -26,6 +28,7 @@ const ALL_ANCHORS = [
 ]
 const CORNER_ANCHORS = ['top-left', 'top-right', 'bottom-right', 'bottom-left']
 const ROTATION_SNAPS = Array.from({ length: 360 / ROTATION_STEP }, (_, i) => i * ROTATION_STEP)
+const NO_LABELS: LabelDef[] = []
 /** A marquee smaller than this many pixels counts as a plain click. */
 const CLICK_SLOP_PX = 3
 
@@ -55,6 +58,7 @@ interface LiveLabel {
 export function SelectTool({ stageRef, scale, spaceHeld }: ToolProps) {
   const selection = useLayoutStore((s) => s.selection)
   const shapes = useLayoutStore((s) => s.doc.shapes)
+  const labels = useLayoutStore((s) => s.doc.labels) ?? NO_LABELS
   const altHeld = useAltKey()
   const trRef = useRef<Konva.Transformer>(null)
   const dragRef = useRef<DragState | null>(null)
@@ -64,6 +68,9 @@ export function SelectTool({ stageRef, scale, spaceHeld }: ToolProps) {
 
   const single = selection.length === 1 ? shapes.find((sh) => sh.id === selection[0]) : undefined
   const rectLike = single ? isAxisAlignedRect(single.footprint) : false
+  // A label that fixes the outline, width or depth takes the resize handles away.
+  const locks = locksFor(single ? labelOf(single, labels) : undefined)
+  const sizeLocked = locks.outline || locks.width || locks.depth
 
   useOnCancel(() => useLayoutStore.getState().select([]))
 
@@ -96,6 +103,22 @@ export function SelectTool({ stageRef, scale, spaceHeld }: ToolProps) {
       if (!target.hasName('shape')) return
       const id = target.id()
       const current = store().selection
+      // A selected room is hit across its whole floor. If a smaller room stands on that floor
+      // under the pointer, the press is meant for the smaller room.
+      const pressed = store().doc.shapes.find((sh) => sh.id === id)
+      const pointer = pointerWorld(stage)
+      const top = pressed && isRoom(pressed) && pointer ? roomAt(store().doc.shapes, pointer) : undefined
+      if (top && top.id !== id) {
+        target.stopDrag()
+        store().select(
+          e.evt.shiftKey
+            ? current.includes(top.id)
+              ? current.filter((x) => x !== top.id)
+              : [...current, top.id]
+            : [top.id],
+        )
+        return
+      }
       if (e.evt.shiftKey) {
         store().select(current.includes(id) ? current.filter((x) => x !== id) : [...current, id])
       } else if (!current.includes(id)) {
@@ -123,20 +146,24 @@ export function SelectTool({ stageRef, scale, spaceHeld }: ToolProps) {
           Math.abs(end[1] - start[1]) * pxScale < CLICK_SLOP_PX
         const before = additive ? store().selection : []
         if (isClick) {
-          if (!additive) store().select([])
+          // A click on the floor of a room selects the room; on bare canvas it clears.
+          const room = roomAt(store().doc.shapes, start)
+          if (room) {
+            store().select(
+              additive
+                ? before.includes(room.id)
+                  ? before.filter((x) => x !== room.id)
+                  : [...before, room.id]
+                : [room.id],
+            )
+          } else if (!additive) {
+            store().select([])
+          }
           return
         }
         const box = bounds([start, end])
         const hit = store()
-          .doc.shapes.filter((sh) => {
-            const b = bounds(toWorld(sh))
-            return (
-              b.min[0] <= box.max[0] &&
-              b.max[0] >= box.min[0] &&
-              b.min[1] <= box.max[1] &&
-              b.max[1] >= box.min[1]
-            )
-          })
+          .doc.shapes.filter((sh) => boxSelects(sh, box))
           .map((sh) => sh.id)
         store().select([...new Set([...before, ...hit])])
       }
@@ -284,7 +311,18 @@ export function SelectTool({ stageRef, scale, spaceHeld }: ToolProps) {
     anchorRef.current = null
     setLive(null)
     // updateShapes records no undo step when a handle was pressed and released without moving.
-    store.updateShapes(patches)
+    if (!store.updateShapes(patches)) {
+      // Refused, for example a room squeezed thinner than its walls. Put every node back
+      // exactly as the store still has it.
+      for (const node of nodes) {
+        const shape = store.doc.shapes.find((sh) => sh.id === node.id())
+        if (!shape) continue
+        node.rotation(shape.rotation)
+        node.position({ x: shape.position[0], y: shape.position[1] })
+      }
+      tr.forceUpdate()
+      tr.getLayer()?.batchDraw()
+    }
   }
 
   const marqueeBox = marquee ? bounds([marquee.start, marquee.end]) : null
@@ -308,7 +346,7 @@ export function SelectTool({ stageRef, scale, spaceHeld }: ToolProps) {
       <Transformer
         ref={trRef}
         rotateEnabled
-        resizeEnabled={selection.length === 1}
+        resizeEnabled={selection.length === 1 && !sizeLocked}
         enabledAnchors={rectLike ? ALL_ANCHORS : CORNER_ANCHORS}
         rotationSnaps={altHeld ? [] : ROTATION_SNAPS}
         rotationSnapTolerance={ROTATION_STEP / 2 + 0.5}
@@ -333,7 +371,9 @@ export function SelectTool({ stageRef, scale, spaceHeld }: ToolProps) {
       {live ? (
         <DimensionLabel shape={live.shape} scale={scale} text={live.text} />
       ) : (
-        single && <DimensionLabel shape={single} scale={scale} />
+        single && (
+          <DimensionLabel shape={single} scale={scale} text={shapeCaption(single, labels)} />
+        )
       )}
     </>
   )

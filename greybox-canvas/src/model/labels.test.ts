@@ -4,6 +4,7 @@ import {
   allRooms,
   applyLabel,
   commonLabel,
+  editPointsProblem,
   labelFromShape,
   labelNameProblem,
   labelProblem,
@@ -216,4 +217,15 @@ test('caption lists room then the label', () => {
     '400 x 300 · room · tall wall',
   )
   expect(shapeCaption(shape({}), [])).toBe('100 x 100')
+})
+
+test('editPointsProblem names the label that fixes the outline or size', () => {
+  expect(editPointsProblem(applyLabel(shape({}), pillar), [pillar])).toBe(
+    'Outline comes from label pillar. Remove the label to edit it.',
+  )
+  expect(editPointsProblem(applyLabel(wall, wide), [wide])).toBe(
+    'Label wide sets the size of this shape. Remove the label to edit its points.',
+  )
+  expect(editPointsProblem(applyLabel(wall, tall), [tall])).toBeNull()
+  expect(editPointsProblem(wall, [])).toBeNull()
 })

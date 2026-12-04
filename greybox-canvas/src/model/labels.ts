@@ -223,3 +223,18 @@ export function shapeCaption(shape: Shape, labels: LabelDef[]): string {
   if (label) parts.push(label.name)
   return parts.join(' · ')
 }
+
+/**
+ * Says why the Edit Points tool must leave a shape alone, or null when it may edit it.
+ * A label that fixes the outline, width or depth rules out moving points one at a time.
+ */
+export function editPointsProblem(shape: Shape, labels: LabelDef[]): string | null {
+  const label = labelOf(shape, labels)
+  if (!label) return null
+  const locks = locksFor(label)
+  if (locks.outline) return `Outline comes from label ${label.name}. Remove the label to edit it.`
+  if (locks.width || locks.depth) {
+    return `Label ${label.name} sets the size of this shape. Remove the label to edit its points.`
+  }
+  return null
+}

@@ -1,5 +1,8 @@
+import type { Context } from 'konva/lib/Context'
+import type { Shape as KonvaShape } from 'konva/lib/Shape'
 import { Line } from 'react-konva'
-import type { Shape } from '../model/types'
+import { roomInner } from '../model/room'
+import type { Shape, Vec2 } from '../model/types'
 
 interface ShapeNodeProps {
   shape: Shape
@@ -7,8 +10,57 @@ interface ShapeNodeProps {
   draggable: boolean
 }
 
-/** One shape, drawn as a closed polygon in its own local space and placed by position and rotation. */
+/** How strongly a room's floor is tinted with the room's color. */
+const FLOOR_OPACITY = 0.2
+
+const trace = (ctx: Context, points: Vec2[]) => {
+  ctx.moveTo(points[0][0], points[0][1])
+  for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1])
+  ctx.closePath()
+}
+
+/**
+ * One shape, drawn in its own local space and placed by position and rotation. A block is a
+ * filled polygon. A room is its walls, with the floor inside shown as a light tint.
+ */
 export function ShapeNode({ shape, selected, draggable }: ShapeNodeProps) {
+  const inner = roomInner(shape)
+  const outer = shape.footprint
+  // Winding the inside the opposite way to the outside makes it a hole in the fill.
+  const hole = inner ? [...inner].reverse() : null
+
+  const walls = (ctx: Context, node: KonvaShape) => {
+    ctx.beginPath()
+    trace(ctx, outer)
+    if (hole) trace(ctx, hole)
+    ctx.fillStrokeShape(node)
+  }
+
+  const room = inner
+    ? {
+        sceneFunc: (ctx: Context, node: KonvaShape) => {
+          ctx.save()
+          ctx.beginPath()
+          trace(ctx, inner)
+          ctx.setAttr('globalAlpha', FLOOR_OPACITY)
+          ctx.setAttr('fillStyle', shape.color)
+          ctx.fill()
+          ctx.restore()
+          walls(ctx, node)
+        },
+        // An unselected room is grabbed by its walls only, so a press on its floor reaches
+        // whatever is beneath: the canvas, which starts a selection box. Once selected, the
+        // whole room can be dragged.
+        hitFunc: selected
+          ? (ctx: Context, node: KonvaShape) => {
+              ctx.beginPath()
+              trace(ctx, outer)
+              ctx.fillStrokeShape(node)
+            }
+          : walls,
+      }
+    : {}
+
   return (
     <Line
       id={shape.id}
@@ -25,6 +77,7 @@ export function ShapeNode({ shape, selected, draggable }: ShapeNodeProps) {
       strokeScaleEnabled={false}
       lineJoin="round"
       draggable={draggable}
+      {...room}
     />
   )
 }

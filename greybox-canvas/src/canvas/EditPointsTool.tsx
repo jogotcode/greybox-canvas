@@ -4,11 +4,18 @@ import { useEffect, useRef } from 'react'
 import { Circle } from 'react-konva'
 import { useOnCancel } from '../hooks/useOnCancel'
 import { distanceToSegment, nearestEdgeIndex, toLocal, toWorld } from '../model/geometry'
+import { editPointsProblem } from '../model/labels'
+import { roomAt } from '../model/room'
 import { maybeSnapPoint } from '../model/snap'
+import { docLabels } from '../model/types'
+import type { LabelDef } from '../model/types'
 import { useLayoutStore } from '../state/layoutStore'
 import { isToolPress, pointerWorld } from './toolProps'
 import type { ToolProps } from './toolProps'
 
+const NO_LABELS: LabelDef[] = []
+/** What to say when a point is refused for a reason the store did not name. */
+const CANNOT_GO = 'A point cannot go there'
 /** A click this close to an edge, in pixels, inserts a point on it. */
 const EDGE_HIT_PX = 8
 
@@ -19,6 +26,7 @@ const EDGE_HIT_PX = 8
 export function EditPointsTool({ stageRef, scale, spaceHeld }: ToolProps) {
   const selection = useLayoutStore((s) => s.selection)
   const shapes = useLayoutStore((s) => s.doc.shapes)
+  const labels = useLayoutStore((s) => s.doc.labels) ?? NO_LABELS
   const selectedVertex = useLayoutStore((s) => s.selectedVertex)
   // Whether the latest move of the point being dragged was refused.
   const refusedRef = useRef(false)
@@ -43,17 +51,34 @@ export function EditPointsTool({ stageRef, scale, spaceHeld }: ToolProps) {
       if (!isToolPress(e.evt, spaceHeld)) return
       const target = e.target
       if (target === stage) {
-        store().select([])
+        // The floor of an unselected room lets presses through; such a press picks the room.
+        const pointer = pointerWorld(stage)
+        const room = pointer ? roomAt(store().doc.shapes, pointer) : undefined
+        pick(room ? room.id : null)
         return
       }
       if (!target.hasName('shape')) return
       const id = target.id()
       const current = store().selection
       if (current.length !== 1 || current[0] !== id) {
-        store().select([id])
+        pick(id)
         return
       }
-      insertPointAtPointer(id, e.evt.altKey)
+      if (!explainIfLocked(id)) insertPointAtPointer(id, e.evt.altKey)
+    }
+
+    /** Shows why a shape's points cannot be edited. Returns true when they cannot. */
+    const explainIfLocked = (id: string): boolean => {
+      const { doc } = store()
+      const target = doc.shapes.find((sh) => sh.id === id)
+      const problem = target ? editPointsProblem(target, docLabels(doc)) : null
+      if (problem) store().showMessage(problem)
+      return problem !== null
+    }
+
+    const pick = (id: string | null) => {
+      store().select(id ? [id] : [])
+      if (id) explainIfLocked(id)
     }
 
     const insertPointAtPointer = (id: string, alt: boolean) => {
@@ -75,7 +100,7 @@ export function EditPointsTool({ stageRef, scale, spaceHeld }: ToolProps) {
       if (store().setFootprint(id, footprint)) {
         store().setSelectedVertex(edge + 1)
       } else {
-        store().showMessage('A point cannot go there')
+        store().showMessage(store().lastRefusal ?? CANNOT_GO)
       }
     }
 
@@ -85,7 +110,8 @@ export function EditPointsTool({ stageRef, scale, spaceHeld }: ToolProps) {
     }
   }, [stageRef, spaceHeld])
 
-  if (!shape) return null
+  // A label that fixes this shape's outline or size leaves no points to drag.
+  if (!shape || editPointsProblem(shape, labels) !== null) return null
 
   const onDragStart = (index: number) => {
     refusedRef.current = false
@@ -111,8 +137,9 @@ export function EditPointsTool({ stageRef, scale, spaceHeld }: ToolProps) {
     // as it was before. Otherwise the gesture ends normally, which also drops its undo step if
     // the point ended up where it started.
     if (refusedRef.current) {
+      const why = store.lastRefusal ?? CANNOT_GO
       store.cancelGesture()
-      store.showMessage('A point cannot go there')
+      store.showMessage(why)
     } else {
       store.endGesture()
     }

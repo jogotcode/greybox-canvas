@@ -37,7 +37,7 @@ function deleteSelectedVertex(): void {
     return
   }
   if (store.setFootprint(shape.id, footprint)) store.setSelectedVertex(null)
-  else store.showMessage('That point cannot be removed')
+  else store.showMessage(useLayoutStore.getState().lastRefusal ?? 'That point cannot be removed')
 }
 
 /**
