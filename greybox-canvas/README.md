@@ -28,6 +28,7 @@ static build in `dist/`.
 | L | Opens the Labels pop-out for the selected shapes. |
 | G | Opens the Grids pop-out. |
 | Page Up, Page Down | Switch to the grid above or below. |
+| T | Build on top of the one selected shape. |
 | Right-click empty canvas or a room's floor | Opens the shape menu at the pointer. |
 | Alt (held) | Turns grid snapping off for the current drag or click. Free values still land on 0.1 cm. |
 | Backspace or Ctrl+Z (Pen) | Removes the last point placed. |
@@ -99,7 +100,7 @@ The Grids button in the toolbar shows the grid you are on and opens the pop-out;
 
 - **New grid** opens already filled in, with the next free "Level N" name and a height 300 cm
   above the highest grid, so Enter alone makes a grid and switches to it. Heights may be
-  negative, for basements. No two grids share a height.
+  negative, for basements. A typed height cannot be one another typed grid already has.
 - Click a grid in the list to switch to it. Page Up and Page Down switch without the pop-out.
 - Whatever you place lands on the grid you are on, at its height.
 - You see the shapes of the grid you are on. The next grid down shows dimmed, for reference:
@@ -114,6 +115,25 @@ The Grids button in the toolbar shows the grid you are on and opens the pop-out;
 - Labels ignore grids: editing a label changes every shape wearing it, on every grid.
 - Export always contains every shape on every grid, whatever is on screen.
 
+### Building on top of a shape
+
+Select one shape and press **Build on top** in the panel, or T. That makes a grid at the top of
+the shape, named after it ("Top of Crate"), and switches to it, so the next shapes land on top.
+
+- The grid follows the shape's height and nothing else. Make the shape taller, shorter, higher
+  or lower, by any means, and the grid and everything on it move with it. Slide or turn the
+  shape and nothing above it moves.
+- It stacks. Build on top of something that is itself on top of something, and changing the
+  bottom shape moves the whole stack, as one undo step.
+- While you are on such a grid, the shape underneath and the rest of its grid show dimmed.
+- A shape has one top grid. Build on top a second time just goes back to it.
+- Its height cannot be typed; it always comes from the shape. It can be renamed or deleted.
+- Deleting the shape underneath deletes nothing built on it. The grid stops following and stays
+  where it was as an ordinary grid, and a message says so.
+- A shape cannot be moved onto its own top, or onto anything built up from it.
+- Page Up and Page Down still step through the grids you typed. From a top grid, Page Down
+  goes to the grid its shape is on, and Page Up to the typed grid at or above it.
+
 ## Saving
 
 The layout autosaves to the browser on every change, so a refresh loses nothing. **Export**
@@ -126,11 +146,12 @@ new one if you want to keep it.
 ```json
 {
   "format": "greybox-layout",
-  "version": 3,
+  "version": 4,
   "units": "cm",
   "gridSize": 100,
   "grids": [
-    { "id": "g_4k2m9x0p7qzt", "name": "Level 1", "height": 300 }
+    { "id": "g_4k2m9x0p7qzt", "name": "Level 1", "height": 300 },
+    { "id": "g_t0p5c2a8e1rw", "name": "Top of north wall", "height": 500, "on": "s_01hx3k9q2mzt" }
   ],
   "activeGrid": "g_4k2m9x0p7qzt",
   "labels": [
@@ -189,7 +210,14 @@ new one if you want to keep it.
 - `elevation` is always the real height of the shape's bottom above the ground, whatever grid
   the shape is on. A reader that ignores `grids`, `grid` and `activeGrid` still builds the
   correct level.
-- Version 1 and 2 files, from before grids, still load, with every shape on Ground.
+- A grid with `on` is built on top of the shape with that id. Its `height` is still written and
+  is the top of that shape, its elevation plus its height. A reader needs `on` for nothing.
+- Two grids may share a height, and a grid may be at 0: a grid on top of a 300 cm wall sits
+  exactly where a "Level 1" at 300 does.
+- On import, a grid's `on` must name a shape in the file, a shape may have only one grid on it,
+  and no shape may stand on its own top. A top grid whose `height` is not its shape's top is
+  set to it; shapes are not moved.
+- Version 1, 2 and 3 files still load. Files from before grids have every shape on Ground.
 - Fields the editor does not recognise are kept when a file is imported and exported again.
 - On import, a shape that disagrees with the label it wears is brought into line with the label.
   A label with no name, a repeated name or id, a measurement under 1 cm, a shape whose `label` is
@@ -223,8 +251,9 @@ would break it, so no tool can.
 - There is one layout per browser. A library of saved layouts is not built yet.
 - Labels belong to the layout they were made in. They do not carry over to a new layout.
 - Only one grid below the one you are on is shown. There is no side or 3D view.
-- A grid cannot yet be made from the top of an object, and shapes have no origin of their own
-  to measure from. Those are the next two phases of grid layers.
+- A top grid is a whole plane at that height, not just the outline of the shape, and it does
+  not follow the shape sideways.
+- Shapes have no origin of their own to measure from yet. That is the next phase of grid layers.
 - A room's floor and ceiling cannot be edited on their own yet, and shapes cannot have holes cut
   in them. Those come after grid layers.
 - New shapes are always plain blocks. A label is given after placing.
