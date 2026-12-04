@@ -45,3 +45,11 @@ export function saveView3dPrefs(storage: StorageLike | null, prefs: View3dPrefs)
     // Nothing useful to do; the settings still hold for this visit.
   }
 }
+
+/**
+ * The share of a stretch that lies beyond a point: what a divider dragged to "at" leaves the
+ * panel on its far side. A stretch with no size gives an even split.
+ */
+export function splitAt(start: number, size: number, at: number): number {
+  return size > 0 ? 1 - (at - start) / size : 0.5
+}

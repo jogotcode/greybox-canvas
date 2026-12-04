@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { StorageLike } from './persistence'
-import { VIEW3D_KEY, loadView3dPrefs, saveView3dPrefs } from './view3dPrefs'
+import { VIEW3D_KEY, loadView3dPrefs, saveView3dPrefs, splitAt } from './view3dPrefs'
 
 const DEFAULTS = { open: false, split: 0.5, ceilings: false }
 
@@ -49,4 +49,11 @@ test('saving never throws', () => {
   expect(() => saveView3dPrefs(broken, DEFAULTS)).not.toThrow()
   expect(() => saveView3dPrefs(null, DEFAULTS)).not.toThrow()
   expect(loadView3dPrefs(broken)).toEqual(DEFAULTS)
+})
+
+test('a divider dragged along a stretch leaves the far panel the rest', () => {
+  expect(splitAt(100, 800, 100)).toBe(1)
+  expect(splitAt(100, 800, 500)).toBe(0.5)
+  expect(splitAt(100, 800, 900)).toBe(0)
+  expect(splitAt(0, 0, 50)).toBe(0.5)
 })

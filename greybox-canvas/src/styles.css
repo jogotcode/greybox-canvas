@@ -64,6 +64,7 @@ body {
 .canvas {
   background: var(--paper);
   flex: 1;
+  min-height: 0;
   min-width: 0;
   overflow: hidden;
 }
@@ -639,4 +640,126 @@ select:focus-visible {
 
 .building-on .build-on-top {
   max-width: 100%;
+}
+
+/* The 3D view: the area it shares with the 2D canvas, the divider, and the view itself. */
+
+.stage-area {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+.stage-area.stacked {
+  flex-direction: column;
+}
+
+.dock-divider {
+  background: var(--chrome-border);
+  cursor: col-resize;
+  flex: none;
+  width: 5px;
+}
+
+.stage-area.stacked .dock-divider {
+  cursor: row-resize;
+  height: 5px;
+  width: auto;
+}
+
+.dock-divider:hover {
+  background: var(--accent);
+}
+
+.view3d-dock {
+  display: flex;
+  flex: none;
+  min-height: 0;
+  min-width: 0;
+}
+
+.view3d {
+  background: #111a26;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  position: relative;
+}
+
+.view3d-head {
+  align-items: center;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--chrome-border);
+  display: flex;
+  flex: none;
+  gap: 6px;
+  padding: 4px 8px;
+}
+
+.view3d-head h2 {
+  color: var(--ink-dim);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  margin: 0 4px 0 0;
+}
+
+.view3d-head button {
+  background: var(--chrome-raised);
+  border: 1px solid var(--chrome-border);
+  border-radius: 4px;
+  cursor: pointer;
+  height: 24px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+.view3d-head button:hover {
+  border-color: var(--accent);
+}
+
+.view3d-check {
+  align-items: center;
+  color: var(--ink-dim);
+  cursor: pointer;
+  display: flex;
+  gap: 4px;
+}
+
+.view3d-gap {
+  flex: 1;
+}
+
+.view3d-host {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.view3d-host canvas {
+  display: block;
+  height: 100%;
+  inset: 0;
+  position: absolute;
+  width: 100%;
+}
+
+.view3d-note {
+  color: var(--ink-dim);
+  margin: 0;
+  padding: 16px;
+}
+
+.view3d-help {
+  bottom: 6px;
+  color: var(--ink-dim);
+  font-size: 11px;
+  left: 10px;
+  margin: 0;
+  pointer-events: none;
+  position: absolute;
 }

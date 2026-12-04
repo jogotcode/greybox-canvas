@@ -354,6 +354,7 @@ const HINTS: [string, string][] = [
   ['L', 'Labels for the selection'],
   ['G', 'Grids: levels to build on'],
   ['T', 'Build on top of the selected shape'],
+  ['3', '3D view. F frames the level in it'],
   ['PgUp', 'Grid above. PgDn: grid below'],
   ['Alt', 'Hold to turn off snapping'],
   ['Space', 'Hold and drag to pan'],

@@ -26,6 +26,7 @@ export function Toolbar({ children }: { children?: React.ReactNode }) {
   const gridSize = useLayoutStore((s) => s.doc.gridSize)
   const grid = useLayoutStore((s) => activeGrid(s.doc))
   const gridMenuOpen = useLayoutStore((s) => s.gridMenuOpen)
+  const view3d = useLayoutStore((s) => s.view3d)
   const setTool = useLayoutStore((s) => s.setTool)
   const setGridSize = useLayoutStore((s) => s.setGridSize)
   const openShapeMenu = useLayoutStore((s) => s.openShapeMenu)
@@ -96,6 +97,18 @@ export function Toolbar({ children }: { children?: React.ReactNode }) {
         </button>
         <GridMenu />
       </div>
+      <button
+        type="button"
+        className={view3d === 'closed' ? 'tool' : 'tool active'}
+        aria-pressed={view3d !== 'closed'}
+        title="3D view (3): see the level in 3D, docked here or in its own window"
+        onClick={(e) => {
+          useLayoutStore.getState().toggleView3d()
+          e.currentTarget.blur()
+        }}
+      >
+        3D<kbd>3</kbd>
+      </button>
       <div className="toolbar-end">{children}</div>
     </header>
   )
