@@ -24,6 +24,16 @@ export interface LabelDef {
   extra?: Record<string, unknown>
 }
 
+/** A plane to build on at some height. Ground, at 0, is built in and never stored. */
+export interface GridDef {
+  id: string
+  name: string
+  /** Height above the ground in cm, kept to a tenth. Never 0, and no two grids share one. */
+  height: number
+  /** Fields this editor does not understand, preserved through import and export. */
+  extra?: Record<string, unknown>
+}
+
 export interface RoomSettings {
   /** How far the walls grow inward from the outline, in cm. Floor and ceiling are as thick. */
   wallThickness: number
@@ -37,6 +47,8 @@ export interface Shape {
   room?: RoomSettings
   /** Id of the user label this shape wears, if any. */
   label?: string
+  /** Id of the grid this shape is on. Left out for a shape on Ground. */
+  grid?: string
   /** World position of the footprint's local origin, in cm. */
   position: Vec2
   /** Degrees, positive clockwise on screen (positive yaw in Unreal). */
@@ -45,7 +57,7 @@ export interface Shape {
   footprint: Vec2[]
   /** Extent along Unreal +Z, in cm. */
   height: number
-  /** Height of the shape's bottom above the ground, in cm. */
+  /** Height of the shape's bottom above the ground, in cm. Real, whatever grid it is on. */
   elevation: number
   color: string
   /** Fields this editor does not understand, preserved through import and export. */
@@ -57,6 +69,10 @@ export interface LayoutDocument {
   shapes: Shape[]
   /** User labels. Left out when there are none; read it through docLabels. */
   labels?: LabelDef[]
+  /** Grids other than Ground. Left out when there are none; read it through docGrids. */
+  grids?: GridDef[]
+  /** Id of the grid being worked on. Left out for Ground. A view setting, not part of undo. */
+  activeGrid?: string
   extra?: Record<string, unknown>
 }
 
@@ -77,3 +93,5 @@ export const COLOR_PALETTE: string[] = [
 export const emptyDocument = (): LayoutDocument => ({ gridSize: 100, shapes: [] })
 
 export const docLabels = (doc: LayoutDocument): LabelDef[] => doc.labels ?? []
+
+export const docGrids = (doc: LayoutDocument): GridDef[] => doc.grids ?? []

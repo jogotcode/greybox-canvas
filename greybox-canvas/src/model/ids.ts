@@ -15,3 +15,11 @@ export function newLabelId(): string {
   }
   return id
 }
+
+export function newGridId(): string {
+  let id = 'g_'
+  for (let i = 0; i < 12; i++) {
+    id += ALPHABET[Math.floor(Math.random() * ALPHABET.length)]
+  }
+  return id
+}
