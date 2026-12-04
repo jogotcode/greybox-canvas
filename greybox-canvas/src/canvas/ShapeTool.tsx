@@ -1,0 +1,86 @@
+import type { KonvaEventObject } from 'konva/lib/Node'
+import { useEffect, useState } from 'react'
+import { Line } from 'react-konva'
+import { useOnCancel } from '../hooks/useOnCancel'
+import { isClickDrag, placementFromClick, placementFromDrag } from '../model/placement'
+import type { Placement } from '../model/placement'
+import { presetById } from '../model/presets'
+import { maybeSnapPoint } from '../model/snap'
+import { makeShape, useLayoutStore } from '../state/layoutStore'
+import { DimensionLabel } from './DimensionLabel'
+import { isToolPress, pointerWorld } from './toolProps'
+import type { ToolProps } from './toolProps'
+
+/**
+ * The Shape tool: drag to place the active preset sized to the drag, or click to place it at the
+ * default size. The tool stays active so several shapes can be placed in a row.
+ */
+export function ShapeTool({ stageRef, scale, spaceHeld }: ToolProps) {
+  const [preview, setPreview] = useState<Placement | null>(null)
+
+  useOnCancel(() => useLayoutStore.getState().setTool('select'))
+
+  useEffect(() => {
+    const stage = stageRef.current
+    if (!stage) return
+
+    const onMouseDown = (e: KonvaEventObject<MouseEvent>) => {
+      if (!isToolPress(e.evt, spaceHeld)) return
+      const rawStart = pointerWorld(stage)
+      if (!rawStart) return
+      const { doc, activePreset } = useLayoutStore.getState()
+      const preset = presetById(activePreset)
+      const grid = doc.gridSize
+      const start = maybeSnapPoint(rawStart, grid, !e.evt.altKey)
+      let rawEnd = rawStart
+      let alt = e.evt.altKey
+
+      const placement = () => {
+        if (isClickDrag(rawStart, rawEnd, grid)) return placementFromClick(rawStart, preset, grid)
+        const end = maybeSnapPoint(rawEnd, grid, !alt)
+        return placementFromDrag(start, end, preset, alt ? 1 : grid)
+      }
+
+      const onMove = (move: MouseEvent) => {
+        stage.setPointersPositions(move)
+        rawEnd = pointerWorld(stage) ?? rawEnd
+        alt = move.altKey
+        setPreview(isClickDrag(rawStart, rawEnd, grid) ? null : placement())
+      }
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove)
+        window.removeEventListener('mouseup', onUp)
+        setPreview(null)
+        const placed = placement()
+        useLayoutStore.getState().addShape(makeShape({ ...placed, name: preset.label }))
+      }
+      window.addEventListener('mousemove', onMove)
+      window.addEventListener('mouseup', onUp)
+    }
+
+    stage.on('mousedown.shapeTool', onMouseDown)
+    return () => {
+      stage.off('.shapeTool')
+    }
+  }, [stageRef, spaceHeld])
+
+  if (!preview) return null
+  const previewShape = { ...preview, rotation: 0 }
+  return (
+    <>
+      <Line
+        x={preview.position[0]}
+        y={preview.position[1]}
+        points={preview.footprint.flat()}
+        closed
+        fill="rgba(255, 209, 102, 0.15)"
+        stroke="#ffd166"
+        strokeWidth={1.5}
+        strokeScaleEnabled={false}
+        dash={[6, 4]}
+        listening={false}
+      />
+      <DimensionLabel shape={previewShape} scale={scale} />
+    </>
+  )
+}

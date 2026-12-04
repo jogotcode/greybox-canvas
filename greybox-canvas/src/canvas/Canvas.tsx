@@ -5,6 +5,7 @@ import { Layer, Stage } from 'react-konva'
 import { useLayoutStore } from '../state/layoutStore'
 import { GridLayer } from './GridLayer'
 import { SelectTool } from './SelectTool'
+import { ShapeTool } from './ShapeTool'
 import { ShapeNode } from './ShapeNode'
 import type { ToolProps } from './toolProps'
 import { INITIAL_SCALE, screenToWorld, zoomAt } from './viewport'
@@ -27,6 +28,7 @@ export function Canvas() {
   const shapes = useLayoutStore((s) => s.doc.shapes)
   const selection = useLayoutStore((s) => s.selection)
   const setCursorWorld = useLayoutStore((s) => s.setCursorWorld)
+  const openShapeMenu = useLayoutStore((s) => s.openShapeMenu)
 
   // Keep the stage the same size as its container.
   useEffect(() => {
@@ -105,6 +107,12 @@ export function Canvas() {
     setCursorWorld(pointer ? screenToWorld(viewport, [pointer.x, pointer.y]) : null)
   }
 
+  // Right-click on empty canvas opens the shape menu at the pointer.
+  const onContextMenu = (e: KonvaEventObject<PointerEvent>) => {
+    e.evt.preventDefault()
+    if (e.target === stageRef.current) openShapeMenu([e.evt.clientX, e.evt.clientY])
+  }
+
   const toolProps: ToolProps = { stageRef, scale: viewport.scale, spaceHeld }
 
   const cursor = panning ? 'grabbing' : spaceHeld ? 'grab' : tool === 'select' ? 'default' : 'crosshair'
@@ -123,6 +131,7 @@ export function Canvas() {
         onMouseDown={onMouseDown}
         onMouseMove={onMouseMove}
         onMouseLeave={() => setCursorWorld(null)}
+        onContextMenu={onContextMenu}
       >
         <GridLayer viewport={viewport} width={size.width} height={size.height} gridSize={gridSize} />
         <Layer>
@@ -135,7 +144,10 @@ export function Canvas() {
             />
           ))}
         </Layer>
-        <Layer>{tool === 'select' && <SelectTool {...toolProps} />}</Layer>
+        <Layer>
+          {tool === 'select' && <SelectTool {...toolProps} />}
+          {tool === 'shape' && <ShapeTool {...toolProps} />}
+        </Layer>
       </Stage>
     </div>
   )

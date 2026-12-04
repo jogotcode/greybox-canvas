@@ -81,3 +81,115 @@ body {
   color: var(--accent);
   margin-left: auto;
 }
+
+button,
+select,
+input {
+  color: inherit;
+  font: inherit;
+}
+
+.tool-group {
+  display: flex;
+  gap: 4px;
+}
+
+.tool,
+.toolbar-end button {
+  align-items: center;
+  background: var(--chrome-raised);
+  border: 1px solid var(--chrome-border);
+  border-radius: 5px;
+  cursor: pointer;
+  display: flex;
+  gap: 8px;
+  height: 30px;
+  padding: 0 10px;
+}
+
+.tool:hover,
+.toolbar-end button:hover {
+  border-color: var(--ink-dim);
+}
+
+.tool.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #1b1f27;
+}
+
+.tool kbd {
+  font: inherit;
+  font-size: 11px;
+  opacity: 0.55;
+}
+
+.grid-select {
+  align-items: center;
+  color: var(--ink-dim);
+  display: flex;
+  gap: 6px;
+  margin-left: 14px;
+}
+
+.grid-select select {
+  background: var(--chrome-raised);
+  border: 1px solid var(--chrome-border);
+  border-radius: 5px;
+  color: var(--ink);
+  height: 30px;
+  padding: 0 6px;
+}
+
+.toolbar-end {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.menu-backdrop {
+  inset: 0;
+  position: fixed;
+  z-index: 10;
+}
+
+.shape-menu {
+  background: var(--chrome-raised);
+  border: 1px solid var(--chrome-border);
+  border-radius: 7px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  list-style: none;
+  margin: 0;
+  padding: 5px;
+  position: fixed;
+  width: 170px;
+  z-index: 11;
+}
+
+.shape-menu button {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  display: flex;
+  gap: 10px;
+  height: 30px;
+  padding: 0 8px;
+  text-align: left;
+  width: 100%;
+}
+
+.shape-menu button:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.shape-menu button.active {
+  color: var(--accent);
+}
+
+.shape-menu svg polygon {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}

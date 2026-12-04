@@ -1,3 +1,5 @@
-[["      y={world.min[1] - 10 * k}","      y={world.max[1] + 10 * k}"],
-["pointerDirection=\"down\"","pointerDirection=\"up\""],
-["/** A small tag above a shape showing its size in cm. */","/** A small tag below a shape showing its size in cm. It sits below so it never covers the rotate handle. */"]]
+[["import { SelectTool } from './SelectTool'\n","import { SelectTool } from './SelectTool'\nimport { ShapeTool } from './ShapeTool'\n"],
+["  const setCursorWorld = useLayoutStore((s) => s.setCursorWorld)\n","  const setCursorWorld = useLayoutStore((s) => s.setCursorWorld)\n  const openShapeMenu = useLayoutStore((s) => s.openShapeMenu)\n"],
+["  const toolProps: ToolProps","  // Right-click on empty canvas opens the shape menu at the pointer.\n  const onContextMenu = (e: KonvaEventObject<PointerEvent>) => {\n    e.evt.preventDefault()\n    if (e.target === stageRef.current) openShapeMenu([e.evt.clientX, e.evt.clientY])\n  }\n\n  const toolProps: ToolProps"],
+["        onMouseLeave={() => setCursorWorld(null)}\n","        onMouseLeave={() => setCursorWorld(null)}\n        onContextMenu={onContextMenu}\n"],
+["        <Layer>{tool === 'select' && <SelectTool {...toolProps} />}</Layer>\n","        <Layer>\n          {tool === 'select' && <SelectTool {...toolProps} />}\n          {tool === 'shape' && <ShapeTool {...toolProps} />}\n        </Layer>\n"]]
