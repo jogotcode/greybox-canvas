@@ -111,6 +111,15 @@ export function handleShortcut(e: ShortcutEvent, ctx: ShortcutContext): void {
     store.setTool(TOOL_KEYS[key])
     return
   }
+  if (key === '3') {
+    store.toggleView3d()
+    return
+  }
+  if (key === 'f') {
+    // F belongs to the 3D view, and only while the pointer is over it.
+    if (store.pointerIn3d) store.frameAll()
+    return
+  }
   if (key === 'g') {
     // The pop-out focuses its name box as it opens. Without this the same key press would
     // type a "g" into that box.

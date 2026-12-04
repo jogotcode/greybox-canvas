@@ -305,3 +305,36 @@ test('T does nothing while a pop-out is open', () => {
   press('t')
   expect(topGrids()).toHaveLength(0)
 })
+
+// --- 3D view ---
+
+test('3 toggles the 3D view', () => {
+  s().setView3d('closed')
+  press('3')
+  expect(s().view3d).toBe('docked')
+  press('3')
+  expect(s().view3d).toBe('closed')
+})
+
+test('F frames the level only while the pointer is over the 3D view', () => {
+  s().setPointerIn3d(false)
+  const token = s().frameToken
+  press('f')
+  expect(s().frameToken).toBe(token)
+  s().setPointerIn3d(true)
+  press('f')
+  expect(s().frameToken).toBe(token + 1)
+  s().setPointerIn3d(false)
+})
+
+test('3 and F do nothing while a pop-out menu is open', () => {
+  s().setView3d('closed')
+  s().setPointerIn3d(true)
+  const token = s().frameToken
+  s().openGridMenu()
+  press('3')
+  press('f')
+  expect(s().view3d).toBe('closed')
+  expect(s().frameToken).toBe(token)
+  s().setPointerIn3d(false)
+})

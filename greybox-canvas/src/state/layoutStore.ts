@@ -44,6 +44,7 @@ import {
   emptyDocument,
 } from '../model/types'
 import type { GridDef, LabelDef, LayoutDocument, Shape, Tool, Vec2 } from '../model/types'
+import { MAX_SPLIT, MIN_SPLIT } from './view3dPrefs'
 
 const HISTORY_LIMIT = 200
 /** Shown when a change would make a height or elevation too big to be written to a file. */
@@ -75,6 +76,19 @@ export interface LayoutState {
   labelMenuOpen: boolean
   /** True while the Grids pop-out is showing. Only one pop-out is open at a time. */
   gridMenuOpen: boolean
+  /**
+   * Where the 3D view is: not shown, docked beside the 2D canvas, or in a window of its own.
+   * Like everything about the 3D view it is a view setting: not in the layout, not in undo.
+   */
+  view3d: 'closed' | 'docked' | 'popped'
+  /** Whether the 3D view draws the ceilings of rooms. Off lets the insides be seen. */
+  ceilings: boolean
+  /** The docked 3D panel's share of the space it splits with the 2D canvas, 0.2 to 0.8. */
+  split: number
+  /** True while the pointer is over the docked 3D view, so its own keys know to act. */
+  pointerIn3d: boolean
+  /** Bumped to ask the 3D view to put the whole level back in sight. */
+  frameToken: number
   /**
    * Why the latest updateShapes or setFootprint was refused on account of a label or a room, or
    * null. A tool that shows its own text for a refusal should prefer this when it is set.
@@ -130,6 +144,14 @@ export interface LayoutState {
   closeLabelMenu(): void
   openGridMenu(): void
   closeGridMenu(): void
+  setView3d(mode: 'closed' | 'docked' | 'popped'): void
+  /** Opens the 3D view docked, or closes it wherever it is. */
+  toggleView3d(): void
+  setCeilings(on: boolean): void
+  /** Sets the docked panel's share of the space. Kept between 0.2 and 0.8; not a number is ignored. */
+  setSplit(value: number): void
+  setPointerIn3d(inside: boolean): void
+  frameAll(): void
   /**
    * Makes a grid the one being worked on. Not an undo step. Whatever is selected leaves the
    * selection, since it is on another grid. Ignored for an unknown grid and during a drag.
@@ -325,6 +347,11 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     penPoints: [],
     labelMenuOpen: false,
     gridMenuOpen: false,
+    view3d: 'closed',
+    ceilings: false,
+    split: 0.5,
+    pointerIn3d: false,
+    frameToken: 0,
     lastRefusal: null,
 
     setTool: (tool) => set({ tool, selectedVertex: null, penPoints: [] }),
@@ -563,6 +590,16 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     closeLabelMenu: () => set({ labelMenuOpen: false }),
     openGridMenu: () => set({ gridMenuOpen: true, labelMenuOpen: false, shapeMenuAt: null }),
     closeGridMenu: () => set({ gridMenuOpen: false }),
+
+    setView3d: (view3d) => set({ view3d, ...(view3d === 'docked' ? {} : { pointerIn3d: false }) }),
+    toggleView3d: () => get().setView3d(get().view3d === 'closed' ? 'docked' : 'closed'),
+    setCeilings: (ceilings) => set({ ceilings }),
+    setSplit: (value) => {
+      if (!Number.isFinite(value)) return
+      set({ split: Math.min(MAX_SPLIT, Math.max(MIN_SPLIT, value)) })
+    },
+    setPointerIn3d: (pointerIn3d) => set({ pointerIn3d }),
+    frameAll: () => set({ frameToken: get().frameToken + 1 }),
 
     setActiveGrid: (id) => {
       const { doc, gestureActive, selection } = get()

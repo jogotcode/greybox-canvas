@@ -1198,3 +1198,64 @@ test('backToSupport does nothing on a plain grid', () => {
   expect(s().selection).toEqual([])
   expect(shapeById(id)).toBeDefined()
 })
+
+// --- 3D view state ---
+
+const resetView = () => {
+  s().setView3d('closed')
+  s().setCeilings(false)
+  s().setSplit(0.5)
+  s().setPointerIn3d(false)
+}
+
+test('the 3D view starts closed and toggles to docked and back', () => {
+  resetView()
+  expect(s().view3d).toBe('closed')
+  s().toggleView3d()
+  expect(s().view3d).toBe('docked')
+  s().toggleView3d()
+  expect(s().view3d).toBe('closed')
+})
+
+test('toggling a popped-out view closes it', () => {
+  resetView()
+  s().setView3d('popped')
+  s().toggleView3d()
+  expect(s().view3d).toBe('closed')
+})
+
+test('the split is clamped', () => {
+  resetView()
+  s().setSplit(0.05)
+  expect(s().split).toBe(0.2)
+  s().setSplit(0.95)
+  expect(s().split).toBe(0.8)
+  s().setSplit(0.4)
+  s().setSplit(NaN)
+  expect(s().split).toBe(0.4)
+})
+
+test('view state is not part of the layout or of undo', () => {
+  resetView()
+  s().addShape(sq())
+  const before = s().doc
+  const steps = s().past.length
+  s().toggleView3d()
+  s().setCeilings(true)
+  s().setSplit(0.3)
+  s().setPointerIn3d(true)
+  s().frameAll()
+  expect(s().doc).toBe(before)
+  expect(s().past.length).toBe(steps)
+  s().newDocument()
+  expect(s().view3d).toBe('docked')
+  expect(s().ceilings).toBe(true)
+  expect(s().split).toBe(0.3)
+  resetView()
+})
+
+test('frameAll bumps the token', () => {
+  const token = s().frameToken
+  s().frameAll()
+  expect(s().frameToken).toBe(token + 1)
+})
