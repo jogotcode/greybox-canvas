@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from 'vitest'
 import { makeShape, useLayoutStore } from '../state/layoutStore'
-import { handleShortcut } from './shortcuts'
+import { handleShortcut, keyIsForCanvas } from './shortcuts'
 import type { ShortcutEvent } from './shortcuts'
 
 const s = () => useLayoutStore.getState()
@@ -235,4 +235,42 @@ test('G does not also type a g into the pop-out it opens', () => {
   // The pop-out focuses its name box at once, so the key that opened it must not reach the box.
   press('g')
   expect(prevented).toBe(1)
+})
+
+// --- Final review fixes: grid layers ---
+
+const select = { tagName: 'SELECT' }
+
+test('a letter shortcut pressed on a focused dropdown does not also pick an option', () => {
+  // Without this the browser's type-ahead would pick the grid whose name starts with the letter.
+  s().addShape(sq())
+  press('l', { target: select })
+  expect(prevented).toBe(1)
+  expect(s().labelMenuOpen).toBe(true)
+  s().closeLabelMenu()
+  prevented = 0
+  press('r', { target: select })
+  expect(prevented).toBe(1)
+  expect(s().tool).toBe('shape')
+})
+
+test('arrow keys are still left to a focused dropdown', () => {
+  const id = s().addShape(sq())
+  press('ArrowDown', { target: select })
+  expect(prevented).toBe(0)
+  expect(s().doc.shapes.find((sh) => sh.id === id)!.position).toEqual([100, 100])
+})
+
+test('a key belongs to the canvas only when no text box or pop-out has it', () => {
+  expect(keyIsForCanvas({ target: null })).toBe(true)
+  expect(keyIsForCanvas({ target: { tagName: 'BUTTON' } })).toBe(true)
+  expect(keyIsForCanvas({ target: { tagName: 'INPUT' } })).toBe(false)
+  expect(keyIsForCanvas({ target: { tagName: 'textarea' } })).toBe(false)
+  expect(keyIsForCanvas({ target: select })).toBe(false)
+  s().openGridMenu()
+  expect(keyIsForCanvas({ target: null })).toBe(false)
+  s().closeGridMenu()
+  s().addShape(sq())
+  s().openLabelMenu()
+  expect(keyIsForCanvas({ target: null })).toBe(false)
 })

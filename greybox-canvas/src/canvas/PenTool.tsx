@@ -1,6 +1,7 @@
 import type { KonvaEventObject } from 'konva/lib/Node'
 import { useEffect, useState } from 'react'
 import { Circle, Line } from 'react-konva'
+import { keyIsForCanvas } from '../hooks/shortcuts'
 import { useOnCancel } from '../hooks/useOnCancel'
 import { polygonProblem, recenter } from '../model/geometry'
 import { maybeSnapPoint } from '../model/snap'
@@ -87,7 +88,8 @@ export function PenTool({ stageRef, scale, spaceHeld }: ToolProps) {
 
     const onMouseMove = (e: KonvaEventObject<MouseEvent>) => setCursor(snapped(e.evt.altKey))
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Enter') close()
+      // Enter typed into a text box or a pop-out belongs there, not to the outline.
+      if (e.key === 'Enter' && keyIsForCanvas(e)) close()
     }
 
     stage.on('mousedown.pen', onMouseDown)

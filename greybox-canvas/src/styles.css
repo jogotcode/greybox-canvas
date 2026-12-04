@@ -27,7 +27,8 @@ body {
 
 .app {
   display: grid;
-  grid-template-rows: 44px 1fr 26px;
+  /* The toolbar is one row tall when it fits and wraps onto a second in a narrow window. */
+  grid-template-rows: auto 1fr 26px;
   height: 100%;
 }
 
@@ -35,9 +36,12 @@ body {
   align-items: center;
   background: var(--chrome);
   border-bottom: 1px solid var(--chrome-border);
+  box-sizing: border-box;
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
-  padding: 0 10px;
+  min-height: 44px;
+  padding: 6px 10px;
 }
 
 .brand {

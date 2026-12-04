@@ -41,6 +41,18 @@ function deleteSelectedVertex(): void {
 }
 
 /**
+ * True when a key press is meant for the canvas: no text box or dropdown has the keyboard and
+ * no pop-out is open. Tools that listen for keys themselves, like the Pen's Enter, ask this
+ * first, so Enter pressed to make a grid or apply a typed value never also closes an outline.
+ */
+export function keyIsForCanvas(e: { target: unknown }): boolean {
+  const tag = tagOf(e.target)
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return false
+  const store = useLayoutStore.getState()
+  return !store.labelMenuOpen && !store.gridMenuOpen
+}
+
+/**
  * Acts on one key press. Shortcuts are ignored while typing in a text field and for the whole of
  * a mouse drag, so a key pressed mid-drag can never leave a shape half moved or undo the wrong step.
  */
@@ -54,6 +66,10 @@ export function handleShortcut(e: ShortcutEvent, ctx: ShortcutContext): void {
   if (tag === 'INPUT' || tag === 'TEXTAREA') return
   // A focused dropdown uses the arrow keys itself; everything else still works.
   if (tag === 'SELECT' && ARROWS.has(e.key)) return
+  // A letter or digit pressed on a focused dropdown would also be taken by the browser's
+  // type-ahead, which picks the option starting with it. On the Grid dropdown that would move
+  // the selected shapes to another grid without a word, so the key is kept for the shortcut alone.
+  if (tag === 'SELECT' && e.key.length === 1 && !e.ctrlKey && !e.metaKey) e.preventDefault()
 
   const store = useLayoutStore.getState()
   if (ctx.pointerDown || store.gestureActive) return

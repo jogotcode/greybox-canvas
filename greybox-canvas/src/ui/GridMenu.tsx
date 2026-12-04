@@ -149,6 +149,24 @@ function NewGrid({ grids }: { grids: GridDef[] }) {
   )
 }
 
+/** Space kept between the pop-out and the edge of the window, in pixels. */
+const EDGE = 8
+const WIDTH = 340
+
+/**
+ * The pop-out hangs from the left edge of its button. In a narrow window that would push its
+ * right side, with the Make, edit and delete buttons, off screen; this slides it back in.
+ */
+function keepOnScreen(el: HTMLDivElement | null): void {
+  const anchor = el?.parentElement
+  if (!el || !anchor) return
+  const width = Math.min(WIDTH, window.innerWidth - EDGE * 2)
+  const anchorLeft = anchor.getBoundingClientRect().left
+  const left = Math.max(EDGE, Math.min(anchorLeft, window.innerWidth - EDGE - width))
+  el.style.width = `${width}px`
+  el.style.left = `${left - anchorLeft}px`
+}
+
 /**
  * The Grids pop-out, shown under the Grids button. It lists every grid, highest first, and
  * switches between them, adds, edits and deletes them.
@@ -164,6 +182,7 @@ export function GridMenu() {
       <div className="menu-backdrop" onMouseDown={() => store().closeGridMenu()} />
       <div
         className="label-menu grid-menu"
+        ref={keepOnScreen}
         role="dialog"
         aria-label="Grids"
         onKeyDown={(e) => {
