@@ -1,0 +1,9 @@
+const ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz'
+
+export function newShapeId(): string {
+  let id = 's_'
+  for (let i = 0; i < 12; i++) {
+    id += ALPHABET[Math.floor(Math.random() * ALPHABET.length)]
+  }
+  return id
+}
