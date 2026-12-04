@@ -692,6 +692,9 @@ test('reads a shape that says grid "ground" as on Ground', () => {
   expect('grid' in r.doc.shapes[0]).toBe(false)
 })
 
-test('rejects a height out of range', () => {
-  expect(rejected4({ grids: [{ ...g1, height: 2e6 }], shapes: [] })).toContain('grids[0].height')
+test('a grid far from the ground is read as written', () => {
+  // The limit is on typing a height. A grid on top of a tall stack can honestly be beyond it,
+  // and a layout the editor made must always load.
+  const r = file4({ grids: [{ ...g1, height: 2e6 }], shapes: [] })
+  expect(r.ok && r.doc.grids![0].height).toBe(2e6)
 })

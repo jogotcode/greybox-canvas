@@ -100,7 +100,8 @@ The Grids button in the toolbar shows the grid you are on and opens the pop-out;
 
 - **New grid** opens already filled in, with the next free "Level N" name and a height 300 cm
   above the highest grid, so Enter alone makes a grid and switches to it. Heights may be
-  negative, for basements. A typed height cannot be one another typed grid already has.
+  negative, for basements. A typed height cannot be one another typed grid already has, and
+  must be within a million centimeters of the ground.
 - Click a grid in the list to switch to it. Page Up and Page Down switch without the pop-out.
 - Whatever you place lands on the grid you are on, at its height.
 - You see the shapes of the grid you are on. The next grid down shows dimmed, for reference:

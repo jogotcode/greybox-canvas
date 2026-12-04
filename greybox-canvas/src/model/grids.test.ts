@@ -444,3 +444,10 @@ test('removing a relative grid leaves its shape and falls to its base', () => {
   expect(out.removed).toBe(1)
   expect(activeGrid(out.doc)).toBe(GROUND)
 })
+
+// --- Final review fixes: relative grids ---
+
+test('a new grid defaults to a storey above the highest plain grid, ignoring top grids', () => {
+  expect(defaultNewHeight([top])).toBe(300)
+  expect(defaultNewHeight([l1, { ...top, height: 750 }])).toBe(600)
+})

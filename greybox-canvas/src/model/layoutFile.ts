@@ -1,5 +1,5 @@
 import { normalizeClockwise, polygonProblem, recenter, rotatePoint } from './geometry'
-import { GROUND_ID, gridIdOf, gridNameProblem, heightRangeProblem, topOf, wouldLoop } from './grids'
+import { GROUND_ID, gridIdOf, gridNameProblem, topOf, wouldLoop } from './grids'
 import { labelNameProblem, labelProblem, shapeProblem, syncShapes } from './labels'
 import { DEFAULT_COLOR, DEFAULT_WALL_THICKNESS, docGrids, docLabels } from './types'
 import type { GridDef, LabelDef, LayoutDocument, Shape, Vec2 } from './types'
@@ -125,10 +125,9 @@ function parseGrid(raw: unknown, where: string, earlier: GridDef[]): GridDef | s
   const nameProblem = gridNameProblem(raw.name, earlier)
   if (nameProblem) return `${where}.name: ${nameProblem}`
   if (!isNumber(raw.height)) return `${where}.height must be a number of cm`
-  // A height is read as written. The rules for a typed height (to a tenth, not 0, not shared)
-  // are not checked here: a grid on top of a shape breaks all three honestly.
-  const rangeProblem = heightRangeProblem(raw.height)
-  if (rangeProblem) return `${where}.height: ${rangeProblem}`
+  // A height is read as written. The rules for a typed height (to a tenth, not 0, not shared,
+  // within a million centimeters of the ground) are not checked here: a grid on top of a shape
+  // breaks every one of them honestly, and a layout the editor can make must always load.
   if (raw.on !== undefined && (typeof raw.on !== 'string' || raw.on === '')) {
     return `${where}.on must be the id of a shape`
   }

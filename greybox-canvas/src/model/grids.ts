@@ -126,7 +126,11 @@ export function gridNameProblem(name: string, grids: GridDef[], ignoreId?: strin
   return taken ? `There is already a grid called ${trimmed}.` : null
 }
 
-/** Says a height is too far from the ground to be sensible, or null. Applies to every grid. */
+/**
+ * Says a typed height is too far from the ground to be sensible, or null. It applies only to a
+ * height the user types for a plain grid. A grid on top of a shape sits wherever that shape's
+ * top is, and a file is never refused over how high a grid is.
+ */
 export function heightRangeProblem(height: number): string | null {
   return Math.abs(height) > HEIGHT_LIMIT
     ? 'A grid height must be between -1,000,000 and 1,000,000 cm.'
@@ -163,9 +167,25 @@ export function nextLevelName(grids: GridDef[]): string {
   return `Level ${n}`
 }
 
-/** The height offered for a new grid: one storey above the highest grid, Ground included. */
+/**
+ * The height offered for a new grid: one storey above the highest plain grid, Ground included.
+ * Grids on top of shapes are side branches, not storeys, so they do not count.
+ */
 export function defaultNewHeight(grids: GridDef[]): number {
-  return roundHeight(Math.max(0, ...grids.map((g) => g.height)) + STOREY)
+  const storeys = grids.filter((g) => !isRelative(g)).map((g) => g.height)
+  return roundHeight(Math.max(0, ...storeys) + STOREY)
+}
+
+/**
+ * True when a layout holds a height or elevation that is not a finite number. Such a number
+ * cannot be written to a file, so the layout could not be saved and read back. Nothing typed is
+ * infinite, but two enormous numbers added together, a shape's elevation and its height, can be.
+ */
+export function hasUnsavableNumber(doc: LayoutDocument): boolean {
+  return (
+    doc.shapes.some((sh) => !Number.isFinite(sh.elevation) || !Number.isFinite(sh.height)) ||
+    docGrids(doc).some((g) => !Number.isFinite(g.height))
+  )
 }
 
 /** The layout with another grid made active. The key is left out for Ground. */

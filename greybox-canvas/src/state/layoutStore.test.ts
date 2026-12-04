@@ -1,6 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import { toWorld } from '../model/geometry'
 import { activeGrid, gridIdOf, gridOn } from '../model/grids'
+import { parseLayout, serializeLayout } from '../model/layoutFile'
 import { makeShape, useLayoutStore } from './layoutStore'
 
 const sq = () =>
@@ -1119,4 +1120,49 @@ test('a grid change updates the layout and the selection together', () => {
   s().deleteGrid(level)
   stop()
   expect(strays).toBe(0)
+})
+
+// --- Final review fixes: relative grids ---
+
+const reparses = () => parseLayout(serializeLayout(s().doc)).ok
+
+test('a top grid far above the ground still saves and loads', () => {
+  const id = s().addShape(crate())
+  s().updateShapes({ [id]: { elevation: 1_000_000 } })
+  s().buildOnTop(id)
+  expect(grids()[0].height).toBe(1_000_100)
+  expect(reparses()).toBe(true)
+})
+
+test('a top grid on the highest typed grid still saves and loads', () => {
+  s().addGrid({ name: 'Sky', height: 1_000_000 })
+  s().buildOnTop(s().addShape(crate()))
+  expect(reparses()).toBe(true)
+})
+
+test('growing a shape under a top grid past the typed limit still saves and loads', () => {
+  const { support } = stack()
+  s().updateShapes({ [support]: { height: 1_000_001 } })
+  expect(reparses()).toBe(true)
+})
+
+test('a change that would make a number too big to save is refused', () => {
+  const { support, top } = stack()
+  s().updateShapes({ [support]: { elevation: 1.7e308 } })
+  const before = s().doc
+  const steps = s().past.length
+  expect(s().updateShapes({ [support]: { height: 1.7e308 } })).toBe(false)
+  expect(s().doc).toBe(before)
+  expect(s().past.length).toBe(steps)
+  expect(s().message).toBe('That is too far from the ground to keep.')
+  expect(Number.isFinite(gridNamed(top).height)).toBe(true)
+  expect(reparses()).toBe(true)
+})
+
+test('building on a top that is too far to save is refused', () => {
+  const id = s().addShape(block(1.7e308))
+  s().updateShapes({ [id]: { elevation: 1.7e308 } })
+  const before = s().doc
+  expect(s().buildOnTop(id)).toBeNull()
+  expect(s().doc).toBe(before)
 })

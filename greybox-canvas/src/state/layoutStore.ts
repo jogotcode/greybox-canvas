@@ -5,6 +5,7 @@ import {
   activeGrid,
   gridById,
   gridOn,
+  hasUnsavableNumber,
   gridHeightProblem,
   gridIdOf,
   gridNameProblem,
@@ -44,6 +45,8 @@ import {
 import type { GridDef, LabelDef, LayoutDocument, Shape, Tool, Vec2 } from '../model/types'
 
 const HISTORY_LIMIT = 200
+/** Shown when a change would make a height or elevation too big to be written to a file. */
+const TOO_FAR = 'That is too far from the ground to keep.'
 const MESSAGE_MS = 2500
 
 export interface LayoutState {
@@ -254,6 +257,8 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     const { doc, past, selection, selectedVertex, labelMenuOpen } = get()
     const settled = settle(next)
     if (sameValue(settled.doc, doc)) return true
+    // Every layout the store holds must be one that can be saved and read back.
+    if (hasUnsavableNumber(settled.doc)) return refuse(TOO_FAR)
     const problem = problemIn(settled.doc, touched)
     if (problem) return refuse(problem)
     const kept = onActive(settled.doc, selection)
@@ -387,30 +392,32 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         if (!opts?.transient) get().showMessage(problem)
         return false
       }
-      if (!opts?.transient) {
-        // An edit that leaves every value as it was is not worth an undo step.
-        const changes = get().doc.shapes.some((sh) => {
-          const patch = patches[sh.id] as Record<string, unknown> | undefined
-          if (!patch) return false
-          const current = sh as unknown as Record<string, unknown>
-          return Object.keys(patch).some((key) => !sameValue(patch[key], current[key]))
-        })
-        if (!changes) return true
-        record()
-      }
       // A drag in progress changes neither a height nor an elevation, so it is applied as it is.
       if (opts?.transient) {
         applyPatches(patches)
         return true
       }
+      // An edit that leaves every value as it was is not worth an undo step.
+      const changes = doc.shapes.some((sh) => {
+        const patch = patches[sh.id] as Record<string, unknown> | undefined
+        if (!patch) return false
+        const current = sh as unknown as Record<string, unknown>
+        return Object.keys(patch).some((key) => !sameValue(patch[key], current[key]))
+      })
+      if (!changes) return true
       // A typed height or elevation moves the shape's top, and its relative grid with it, in
       // the same update.
-      const current = get().doc
-      const next = {
-        ...current,
-        shapes: current.shapes.map((sh) => (patches[sh.id] ? { ...sh, ...patches[sh.id] } : sh)),
+      const next = settleTopGrids({
+        ...doc,
+        shapes: doc.shapes.map((sh) => (patches[sh.id] ? { ...sh, ...patches[sh.id] } : sh)),
+      }).doc
+      if (hasUnsavableNumber(next)) {
+        set({ lastRefusal: TOO_FAR })
+        get().showMessage(TOO_FAR)
+        return false
       }
-      set({ doc: settleTopGrids(next).doc })
+      record()
+      set({ doc: next })
       return true
     },
 
