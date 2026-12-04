@@ -188,3 +188,15 @@ test('cancelCurrent bumps the token and closes transient UI', () => {
   expect(s().shapeMenuAt).toBeNull()
   expect(s().selectedVertex).toBeNull()
 })
+
+test('setFootprint refuses a polygon with no area', () => {
+  const id = s().addShape(sq())
+  expect(
+    s().setFootprint(id, [
+      [0, 0],
+      [100, 0],
+      [200, 0],
+    ]),
+  ).toBe(false)
+  expect(s().doc.shapes[0].footprint).toEqual(sq().footprint)
+})

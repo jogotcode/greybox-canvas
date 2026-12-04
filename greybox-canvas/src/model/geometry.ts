@@ -120,6 +120,16 @@ export function isSelfIntersecting(points: Vec2[]): boolean {
   return false
 }
 
+export type PolygonProblem = 'tooFew' | 'noArea' | 'crossing'
+
+/** Says why a closed polygon cannot be a shape's footprint, or null when it is fine. */
+export function polygonProblem(points: Vec2[]): PolygonProblem | null {
+  if (points.length < 3) return 'tooFew'
+  if (isSelfIntersecting(points)) return 'crossing'
+  if (Math.abs(signedArea(points)) < 1e-9) return 'noArea'
+  return null
+}
+
 /** True for a four-point polygon whose edges alternate horizontal and vertical. */
 export function isAxisAlignedRect(points: Vec2[]): boolean {
   if (points.length !== 4) return false
@@ -147,7 +157,8 @@ export function bakeScale(points: Vec2[], sx: number, sy: number, minSize = 1): 
   return points.map(([x, y]) => [x * fx, y * fy])
 }
 
-function distanceToSegment(p: Vec2, a: Vec2, b: Vec2): number {
+/** Shortest distance from p to the segment from a to b. */
+export function distanceToSegment(p: Vec2, a: Vec2, b: Vec2): number {
   const dx = b[0] - a[0]
   const dy = b[1] - a[1]
   const lengthSquared = dx * dx + dy * dy

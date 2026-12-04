@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { isSelfIntersecting, recenter, rotatePoint } from '../model/geometry'
+import { polygonProblem, recenter, rotatePoint } from '../model/geometry'
 import { newShapeId } from '../model/ids'
 import type { PresetId } from '../model/presets'
 import {
@@ -44,7 +44,7 @@ export interface LayoutState {
   updateShapes(patches: Record<string, Partial<Shape>>, opts?: { transient?: boolean }): void
   /**
    * Replaces a shape's local footprint, keeping every vertex where it is in the world.
-   * Refuses (returns false, changes nothing) under three points or if edges would cross.
+   * Refuses (returns false, changes nothing) under three points, with no area, or if edges cross.
    */
   setFootprint(id: string, footprint: Vec2[], opts?: { transient?: boolean }): boolean
   deleteShapes(ids: string[]): void
@@ -139,7 +139,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     setFootprint: (id, footprint, opts) => {
       const shape = get().doc.shapes.find((sh) => sh.id === id)
       if (!shape) return false
-      if (footprint.length < 3 || isSelfIntersecting(footprint)) return false
+      if (polygonProblem(footprint) !== null) return false
       const { footprint: local, center } = recenter(footprint)
       const [ox, oy] = rotatePoint(center, shape.rotation)
       const position: Vec2 = [shape.position[0] + ox, shape.position[1] + oy]

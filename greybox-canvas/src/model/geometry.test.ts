@@ -2,10 +2,12 @@ import { expect, test } from 'vitest'
 import {
   bakeScale,
   bounds,
+  distanceToSegment,
   isAxisAlignedRect,
   isSelfIntersecting,
   nearestEdgeIndex,
   normalizeClockwise,
+  polygonProblem,
   recenter,
   resizeFootprint,
   rotatePoint,
@@ -169,4 +171,54 @@ test('resizeFootprint leaves a zero-width footprint alone on that axis', () => {
     [0, 0],
     [0, 100],
   ])
+})
+
+test('polygonProblem accepts a simple polygon', () => {
+  expect(polygonProblem(sq)).toBeNull()
+})
+
+test('polygonProblem reports too few points', () => {
+  expect(
+    polygonProblem([
+      [0, 0],
+      [1, 1],
+    ]),
+  ).toBe('tooFew')
+})
+
+test('polygonProblem reports a polygon with no area', () => {
+  expect(
+    polygonProblem([
+      [0, 0],
+      [100, 0],
+      [200, 0],
+    ]),
+  ).toBe('noArea')
+})
+
+test('polygonProblem reports crossing edges', () => {
+  expect(
+    polygonProblem([
+      [0, 0],
+      [100, 100],
+      [100, 0],
+      [0, 100],
+    ]),
+  ).toBe('crossing')
+})
+
+test('polygonProblem reports a repeated neighbouring point as no area or crossing', () => {
+  expect(
+    polygonProblem([
+      [0, 0],
+      [100, 0],
+      [100, 0],
+      [0, 100],
+    ]),
+  ).not.toBeNull()
+})
+
+test('distanceToSegment measures to the nearest point on the segment', () => {
+  expect(distanceToSegment([50, 30], [0, 0], [100, 0])).toBe(30)
+  expect(distanceToSegment([130, 40], [0, 0], [100, 0])).toBe(50)
 })

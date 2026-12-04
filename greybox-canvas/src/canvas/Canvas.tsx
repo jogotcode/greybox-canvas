@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Layer, Stage } from 'react-konva'
 import { useLayoutStore } from '../state/layoutStore'
 import { GridLayer } from './GridLayer'
+import { PenTool } from './PenTool'
 import { SelectTool } from './SelectTool'
 import { ShapeTool } from './ShapeTool'
 import { ShapeNode } from './ShapeNode'
@@ -147,6 +148,7 @@ export function Canvas() {
         <Layer>
           {tool === 'select' && <SelectTool {...toolProps} />}
           {tool === 'shape' && <ShapeTool {...toolProps} />}
+          {tool === 'pen' && <PenTool {...toolProps} />}
         </Layer>
       </Stage>
     </div>

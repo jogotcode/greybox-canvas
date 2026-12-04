@@ -1,3 +1,3 @@
-[["import { StatusBar } from './ui/StatusBar'\n","import { ShapeMenu } from './ui/ShapeMenu'\nimport { StatusBar } from './ui/StatusBar'\nimport { Toolbar } from './ui/Toolbar'\n"],
-["      <header className=\"toolbar\">\n        <span className=\"brand\">Greybox Canvas</span>\n      </header>\n","      <Toolbar />\n"],
-["      <StatusBar />\n","      <StatusBar />\n      <ShapeMenu />\n"]]
+[["import { isSelfIntersecting, recenter, rotatePoint } from '../model/geometry'","import { polygonProblem, recenter, rotatePoint } from '../model/geometry'"],
+["      if (footprint.length < 3 || isSelfIntersecting(footprint)) return false","      if (polygonProblem(footprint) !== null) return false"],
+["   * Refuses (returns false, changes nothing) under three points or if edges would cross.","   * Refuses (returns false, changes nothing) under three points, with no area, or if edges cross."]]
