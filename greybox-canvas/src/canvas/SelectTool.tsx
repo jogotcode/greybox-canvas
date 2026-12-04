@@ -5,15 +5,9 @@ import { Rect, Transformer } from 'react-konva'
 import { useAltKey } from '../hooks/useAltKey'
 import { useOnCancel } from '../hooks/useOnCancel'
 import { formatCm } from '../model/format'
-import {
-  bakeScale,
-  bounds,
-  isAxisAlignedRect,
-  resizeFootprint,
-  rotatePoint,
-  toWorld,
-} from '../model/geometry'
-import { ROTATION_STEP, snapAngle, snapPoint, snapValue } from '../model/snap'
+import { bakeScale, bounds, isAxisAlignedRect, toWorld } from '../model/geometry'
+import { ROTATION_STEP, roundFree, snapPoint } from '../model/snap'
+import { resolveResize, resolveRotation } from '../model/transform'
 import type { Shape, Vec2 } from '../model/types'
 import { useLayoutStore } from '../state/layoutStore'
 import { DimensionLabel } from './DimensionLabel'
@@ -34,7 +28,6 @@ const CORNER_ANCHORS = ['top-left', 'top-right', 'bottom-right', 'bottom-left']
 const ROTATION_SNAPS = Array.from({ length: 360 / ROTATION_STEP }, (_, i) => i * ROTATION_STEP)
 /** A marquee smaller than this many pixels counts as a plain click. */
 const CLICK_SLOP_PX = 3
-const EPSILON = 1e-6
 
 interface DragState {
   /** Where each dragged shape was when the drag began. */
@@ -53,9 +46,6 @@ interface LiveLabel {
   shape: Pick<Shape, 'position' | 'rotation' | 'footprint'>
   text: string
 }
-
-const roundCm = (v: number) => Math.round(v * 1000) / 1000
-const normalizeAngle = (deg: number) => ((deg % 360) + 360) % 360
 
 /**
  * The Select tool: click, shift-click and marquee selection, dragging to move, and a transform
@@ -178,7 +168,10 @@ export function SelectTool({ stageRef, scale, spaceHeld }: ToolProps) {
 
       // Every dragged node reports the same pointer movement; work out one delta for all of them.
       let delta: Vec2 = [target.x() - start[0], target.y() - start[1]]
-      if (!e.evt.altKey) {
+      if (e.evt.altKey) {
+        // Free movement still lands on a tenth of a centimeter.
+        delta = [roundFree(delta[0]), roundFree(delta[1])]
+      } else {
         const grid = store().doc.gridSize
         const snappedMin = snapPoint(
           [drag.startMin[0] + delta[0], drag.startMin[1] + delta[1]],
@@ -189,7 +182,9 @@ export function SelectTool({ stageRef, scale, spaceHeld }: ToolProps) {
 
       const patches: Record<string, Partial<Shape>> = {}
       for (const [id, from] of drag.starts) {
-        const position: Vec2 = [from[0] + delta[0], from[1] + delta[1]]
+        const position: Vec2 = e.evt.altKey
+          ? [roundFree(from[0] + delta[0]), roundFree(from[1] + delta[1])]
+          : [from[0] + delta[0], from[1] + delta[1]]
         patches[id] = { position }
         stage.findOne(`#${id}`)?.position({ x: position[0], y: position[1] })
       }
@@ -202,6 +197,8 @@ export function SelectTool({ stageRef, scale, spaceHeld }: ToolProps) {
     const onDragEnd = (e: KonvaEventObject<DragEvent>) => {
       if (!e.target.hasName('shape') || !dragRef.current) return
       dragRef.current = null
+      // Drops the undo step again if the shapes ended up exactly where they started.
+      store().endGesture()
       // Konva may have left nodes a fraction off; put them exactly where the store says.
       for (const sh of store().doc.shapes) {
         stage.findOne(`#${sh.id}`)?.position({ x: sh.position[0], y: sh.position[1] })
@@ -214,55 +211,35 @@ export function SelectTool({ stageRef, scale, spaceHeld }: ToolProps) {
     stage.on('dragend.select', onDragEnd)
     return () => {
       stage.off('.select')
+      // If the tool is left mid-drag, close the gesture so the store is not left waiting.
+      if (dragRef.current) {
+        dragRef.current = null
+        store().endGesture()
+      }
     }
   }, [stageRef, spaceHeld])
 
   /** Works out what a node being resized or rotated will become once the handle is released. */
   const resolveTransform = (node: Konva.Node, shape: Shape, alt: boolean, onlyNode: boolean) => {
-    const grid = useLayoutStore.getState().doc.gridSize
     const anchor = anchorRef.current ?? ''
-    const sx = Math.abs(node.scaleX())
-    const sy = Math.abs(node.scaleY())
-    const scaledX = Math.abs(sx - 1) > EPSILON
-    const scaledY = Math.abs(sy - 1) > EPSILON
     const rotating = anchor === 'rotater'
-
-    let rotation = shape.rotation
-    if (rotating) {
-      rotation = alt ? normalizeAngle(Math.round(node.rotation() * 100) / 100) : snapAngle(node.rotation())
-    }
-
-    let footprint = shape.footprint
-    let position: Vec2 = [roundCm(node.x()), roundCm(node.y())]
-    if (scaledX || scaledY) {
-      const b = bounds(shape.footprint)
-      const rawW = b.width * sx
-      const rawH = b.height * sy
-      let width = scaledX ? rawW : b.width
-      let height = scaledY ? rawH : b.height
-      if (!alt) {
-        if (scaledX) width = Math.max(grid, snapValue(rawW, grid))
-        if (scaledY) height = Math.max(grid, snapValue(rawH, grid))
-      }
-      width = Math.max(1, width)
-      height = Math.max(1, height)
-      // Snapping changed the size, so shift the centre to keep the edge opposite the handle still.
-      const dirX = anchor.includes('left') ? -1 : anchor.includes('right') ? 1 : 0
-      const dirY = anchor.includes('top') ? -1 : anchor.includes('bottom') ? 1 : 0
-      const shift = rotatePoint(
-        [(dirX * (width - rawW)) / 2, (dirY * (height - rawH)) / 2],
-        shape.rotation,
-      )
-      position = [roundCm(node.x() + shift[0]), roundCm(node.y() + shift[1])]
-      footprint = resizeFootprint(shape.footprint, width, height)
-    } else if (onlyNode) {
-      // A lone shape rotates about its own centre, so its position does not change.
-      position = shape.position
-    }
-    return { rotation, footprint, position, rotating }
+    const rotation = rotating ? resolveRotation(node.rotation(), !alt) : shape.rotation
+    const resized = resolveResize({
+      footprint: shape.footprint,
+      rotation: shape.rotation,
+      nodePosition: [node.x(), node.y()],
+      scaleX: node.scaleX(),
+      scaleY: node.scaleY(),
+      anchor,
+      gridSize: useLayoutStore.getState().doc.gridSize,
+      snapping: !alt,
+    })
+    // A lone shape that was only rotated turns about its own centre, so its position is unchanged.
+    const position = !resized.scaled && onlyNode ? shape.position : resized.position
+    return { rotation, footprint: resized.footprint, position, rotating }
   }
 
-  const onTransform = () => {
+  const onTransform = (e: KonvaEventObject<Event>) => {
     const tr = trRef.current
     if (!tr) return
     anchorRef.current = tr.getActiveAnchor() ?? anchorRef.current
@@ -271,7 +248,9 @@ export function SelectTool({ stageRef, scale, spaceHeld }: ToolProps) {
     const node = nodes[0]
     const shape = useLayoutStore.getState().doc.shapes.find((sh) => sh.id === node.id())
     if (!shape) return
-    const resolved = resolveTransform(node, shape, altHeld, true)
+    const alt = (e.evt as MouseEvent | undefined)?.altKey ?? altHeld
+    const resolved = resolveTransform(node, shape, alt, true)
+    const size = bounds(resolved.footprint)
     setLive({
       shape: {
         position: [node.x(), node.y()],
@@ -280,25 +259,21 @@ export function SelectTool({ stageRef, scale, spaceHeld }: ToolProps) {
       },
       text: resolved.rotating
         ? `${formatCm(resolved.rotation)}°`
-        : `${formatCm(bounds(resolved.footprint).width)} x ${formatCm(bounds(resolved.footprint).height)}`,
+        : `${formatCm(size.width)} x ${formatCm(size.height)}`,
     })
   }
 
-  const onTransformEnd = () => {
+  const onTransformEnd = (e: KonvaEventObject<Event>) => {
     const tr = trRef.current
     if (!tr) return
     const store = useLayoutStore.getState()
     const nodes = tr.nodes()
+    const alt = (e.evt as MouseEvent | undefined)?.altKey ?? altHeld
     const patches: Record<string, Partial<Shape>> = {}
     for (const node of nodes) {
       const shape = store.doc.shapes.find((sh) => sh.id === node.id())
       if (!shape) continue
-      const { rotation, footprint, position } = resolveTransform(
-        node,
-        shape,
-        altHeld,
-        nodes.length === 1,
-      )
+      const { rotation, footprint, position } = resolveTransform(node, shape, alt, nodes.length === 1)
       patches[shape.id] = { rotation, footprint, position }
       // The store now holds the result; clear what Konva applied to the node directly.
       node.scaleX(1)
@@ -308,6 +283,7 @@ export function SelectTool({ stageRef, scale, spaceHeld }: ToolProps) {
     }
     anchorRef.current = null
     setLive(null)
+    // updateShapes records no undo step when a handle was pressed and released without moving.
     store.updateShapes(patches)
   }
 

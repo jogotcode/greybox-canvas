@@ -21,6 +21,15 @@ export function snapAngle(deg: number): number {
   return ((snapped % 360) + 360) % 360
 }
 
+/**
+ * Rounds a freely placed value to a tenth of a centimeter (or degree). Readouts show one decimal,
+ * so this keeps what is stored identical to what is shown.
+ */
+export function roundFree(v: number): number {
+  return Math.round(v * 10) / 10 + 0
+}
+
+/** Snaps to the grid, or with snapping off (Alt held) to a tenth of a centimeter. */
 export function maybeSnapPoint(p: Vec2, step: number, snapping: boolean): Vec2 {
-  return snapping ? snapPoint(p, step) : [p[0], p[1]]
+  return snapping ? snapPoint(p, step) : [roundFree(p[0]), roundFree(p[1])]
 }

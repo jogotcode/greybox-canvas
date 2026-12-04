@@ -1,5 +1,5 @@
 import type { KonvaEventObject } from 'konva/lib/Node'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Circle, Line } from 'react-konva'
 import { useOnCancel } from '../hooks/useOnCancel'
 import { polygonProblem, recenter } from '../model/geometry'
@@ -26,18 +26,14 @@ const samePoint = (a: Vec2, b: Vec2) => a[0] === b[0] && a[1] === b[1]
  * to close the polygon into a shape. Escape discards the points; a second Escape leaves the tool.
  */
 export function PenTool({ stageRef, scale, spaceHeld }: ToolProps) {
-  const [points, setPoints] = useState<Vec2[]>([])
+  // The points live in the store so Backspace and Ctrl+Z can take the last one back.
+  const points = useLayoutStore((s) => s.penPoints)
   const [cursor, setCursor] = useState<Vec2 | null>(null)
-  // Handlers read the latest points from here so they do not need re-registering on every click.
-  const pointsRef = useRef<Vec2[]>([])
-  const update = (next: Vec2[]) => {
-    pointsRef.current = next
-    setPoints(next)
-  }
 
   useOnCancel(() => {
-    if (pointsRef.current.length > 0) update([])
-    else useLayoutStore.getState().setTool('select')
+    const store = useLayoutStore.getState()
+    if (store.penPoints.length > 0) store.setPenPoints([])
+    else store.setTool('select')
   })
 
   useEffect(() => {
@@ -51,7 +47,7 @@ export function PenTool({ stageRef, scale, spaceHeld }: ToolProps) {
     }
 
     const close = () => {
-      const current = pointsRef.current
+      const current = store().penPoints
       if (current.length < 3) return
       const problem = polygonProblem(current)
       if (problem) {
@@ -60,7 +56,7 @@ export function PenTool({ stageRef, scale, spaceHeld }: ToolProps) {
       }
       const { footprint, center } = recenter(current)
       store().addShape(makeShape({ position: center, footprint, name: 'Polygon' }))
-      update([])
+      store().setPenPoints([])
     }
 
     const onMouseDown = (e: KonvaEventObject<MouseEvent>) => {
@@ -68,7 +64,7 @@ export function PenTool({ stageRef, scale, spaceHeld }: ToolProps) {
       const raw = pointerWorld(stage)
       const p = snapped(e.evt.altKey)
       if (!raw || !p) return
-      const current = pointsRef.current
+      const current = store().penPoints
       if (current.length >= 3) {
         const first = current[0]
         const distancePx = Math.hypot(raw[0] - first[0], raw[1] - first[1]) * stage.scaleX()
@@ -84,7 +80,9 @@ export function PenTool({ stageRef, scale, spaceHeld }: ToolProps) {
         if (e.evt.detail >= 2) close()
         return
       }
-      update([...current, p])
+      // A point on top of one already placed could never be part of a valid shape.
+      if (current.some((existing) => samePoint(existing, p))) return
+      store().setPenPoints([...current, p])
     }
 
     const onMouseMove = (e: KonvaEventObject<MouseEvent>) => setCursor(snapped(e.evt.altKey))

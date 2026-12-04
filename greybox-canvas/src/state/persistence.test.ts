@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { loadFromStorage, saveToStorage, STORAGE_KEY } from './persistence'
+import { loadFromStorage, openStorage, saveToStorage, STORAGE_KEY } from './persistence'
 
 const mem = () => {
   const m = new Map<string, string>()
@@ -38,4 +38,14 @@ test('storage that throws does not crash load or save', () => {
   }
   expect(loadFromStorage(broken)).toEqual({ gridSize: 100, shapes: [] })
   expect(() => saveToStorage(broken, { gridSize: 50, shapes: [] })).not.toThrow()
+})
+
+test('openStorage returns null instead of throwing when the browser blocks storage', () => {
+  expect(
+    openStorage(() => {
+      throw new Error('SecurityError')
+    }),
+  ).toBeNull()
+  const st = mem()
+  expect(openStorage(() => st)).toBe(st)
 })

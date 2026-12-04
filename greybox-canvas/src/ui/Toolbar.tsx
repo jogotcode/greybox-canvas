@@ -59,7 +59,14 @@ export function Toolbar({ children }: { children?: React.ReactNode }) {
       </div>
       <label className="grid-select">
         Grid
-        <select value={gridSize} onChange={(e) => setGridSize(Number(e.target.value))}>
+        <select
+          value={gridSize}
+          onChange={(e) => {
+            setGridSize(Number(e.target.value))
+            // Hand the keyboard back to the canvas so arrow keys nudge shapes again.
+            e.target.blur()
+          }}
+        >
           {sizes.map((size) => (
             <option key={size} value={size}>
               {size} cm

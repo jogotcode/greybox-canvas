@@ -1,0 +1,1 @@
+[["    link.click()\n    URL.revokeObjectURL(url)","    link.click()\n    // Give the browser a moment to start the download before the link is released.\n    setTimeout(() => URL.revokeObjectURL(url), 1000)"]]

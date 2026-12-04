@@ -20,8 +20,8 @@ export function EditPointsTool({ stageRef, scale, spaceHeld }: ToolProps) {
   const selection = useLayoutStore((s) => s.selection)
   const shapes = useLayoutStore((s) => s.doc.shapes)
   const selectedVertex = useLayoutStore((s) => s.selectedVertex)
-  // Per-drag bookkeeping: whether any move was accepted and whether the latest one was refused.
-  const dragRef = useRef({ changed: false, refused: false })
+  // Whether the latest move of the point being dragged was refused.
+  const refusedRef = useRef(false)
 
   const shape = selection.length === 1 ? shapes.find((sh) => sh.id === selection[0]) : undefined
   const world = shape ? toWorld(shape) : []
@@ -88,7 +88,7 @@ export function EditPointsTool({ stageRef, scale, spaceHeld }: ToolProps) {
   if (!shape) return null
 
   const onDragStart = (index: number) => {
-    dragRef.current = { changed: false, refused: false }
+    refusedRef.current = false
     const store = useLayoutStore.getState()
     store.beginGesture()
     store.setSelectedVertex(index)
@@ -102,20 +102,19 @@ export function EditPointsTool({ stageRef, scale, spaceHeld }: ToolProps) {
     const snapped = maybeSnapPoint([node.x(), node.y()], store.doc.gridSize, !e.evt.altKey)
     node.position({ x: snapped[0], y: snapped[1] })
     const footprint = current.footprint.map((p, i) => (i === index ? toLocal(current, snapped) : p))
-    const ok = store.setFootprint(current.id, footprint, { transient: true })
-    if (ok) dragRef.current.changed = true
-    dragRef.current.refused = !ok
+    refusedRef.current = !store.setFootprint(current.id, footprint, { transient: true })
   }
 
   const onDragEnd = (index: number, e: KonvaEventObject<DragEvent>) => {
     const store = useLayoutStore.getState()
     // A drag that ends somewhere the point cannot go is abandoned whole, so the shape is exactly
-    // as it was before. A drag that changed nothing leaves no undo step either.
-    if (dragRef.current.refused) {
+    // as it was before. Otherwise the gesture ends normally, which also drops its undo step if
+    // the point ended up where it started.
+    if (refusedRef.current) {
       store.cancelGesture()
-      store.showMessage('Shape crosses itself')
-    } else if (!dragRef.current.changed) {
-      store.cancelGesture()
+      store.showMessage('A point cannot go there')
+    } else {
+      store.endGesture()
     }
     // Put the handle back on the point as the store now has it.
     const current = useLayoutStore.getState().doc.shapes.find((sh) => sh.id === shape.id)

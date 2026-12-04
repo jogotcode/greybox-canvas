@@ -1,0 +1,118 @@
+import type { Tool } from '../model/types'
+import { useLayoutStore } from '../state/layoutStore'
+
+const TOOL_KEYS: Record<string, Tool> = { v: 'select', r: 'shape', p: 'pen', a: 'editPoints' }
+const ARROWS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'])
+
+/** The parts of a keyboard event the shortcuts need. A real KeyboardEvent fits. */
+export interface ShortcutEvent {
+  key: string
+  ctrlKey: boolean
+  metaKey: boolean
+  shiftKey: boolean
+  altKey: boolean
+  target: unknown
+  preventDefault(): void
+}
+
+export interface ShortcutContext {
+  /** True while any mouse button is held, meaning a drag may be in progress. */
+  pointerDown: boolean
+}
+
+function tagOf(target: unknown): string {
+  const tag = (target as { tagName?: unknown } | null)?.tagName
+  return typeof tag === 'string' ? tag.toUpperCase() : ''
+}
+
+/** Removes the point picked in the Edit Points tool, unless that would leave fewer than three. */
+function deleteSelectedVertex(): void {
+  const store = useLayoutStore.getState()
+  const shape = store.doc.shapes.find((sh) => sh.id === store.selection[0])
+  const index = store.selectedVertex
+  if (!shape || index === null) return
+  const footprint = shape.footprint.filter((_, i) => i !== index)
+  if (footprint.length < 3) {
+    store.showMessage('A shape needs at least 3 points')
+    return
+  }
+  if (store.setFootprint(shape.id, footprint)) store.setSelectedVertex(null)
+  else store.showMessage('That point cannot be removed')
+}
+
+/**
+ * Acts on one key press. Shortcuts are ignored while typing in a text field and for the whole of
+ * a mouse drag, so a key pressed mid-drag can never leave a shape half moved or undo the wrong step.
+ */
+export function handleShortcut(e: ShortcutEvent, ctx: ShortcutContext): void {
+  // Alt on its own would move keyboard focus to the browser's menu bar on Windows.
+  if (e.key === 'Alt') {
+    e.preventDefault()
+    return
+  }
+  const tag = tagOf(e.target)
+  if (tag === 'INPUT' || tag === 'TEXTAREA') return
+  // A focused dropdown uses the arrow keys itself; everything else still works.
+  if (tag === 'SELECT' && ARROWS.has(e.key)) return
+
+  const store = useLayoutStore.getState()
+  if (ctx.pointerDown || store.gestureActive) return
+
+  const key = e.key.toLowerCase()
+  const ctrl = e.ctrlKey || e.metaKey
+  const penDrawing = store.tool === 'pen' && store.penPoints.length > 0
+  const dropPenPoint = () => store.setPenPoints(store.penPoints.slice(0, -1))
+
+  if (ctrl && key === 'z') {
+    e.preventDefault()
+    if (penDrawing && !e.shiftKey) dropPenPoint()
+    else if (e.shiftKey) store.redo()
+    else store.undo()
+    return
+  }
+  if (ctrl && key === 'y') {
+    e.preventDefault()
+    store.redo()
+    return
+  }
+  if (ctrl && key === 'd') {
+    e.preventDefault()
+    store.duplicateShapes(store.selection)
+    return
+  }
+  if (ctrl || e.altKey) return
+
+  if (TOOL_KEYS[key]) {
+    store.setTool(TOOL_KEYS[key])
+    return
+  }
+  const grid = store.doc.gridSize
+  switch (e.key) {
+    case 'Delete':
+    case 'Backspace':
+      e.preventDefault()
+      if (penDrawing) dropPenPoint()
+      else if (store.tool === 'editPoints' && store.selectedVertex !== null) deleteSelectedVertex()
+      else store.deleteShapes(store.selection)
+      break
+    case 'Escape':
+      store.cancelCurrent()
+      break
+    case 'ArrowLeft':
+      e.preventDefault()
+      store.nudgeSelection(-grid, 0)
+      break
+    case 'ArrowRight':
+      e.preventDefault()
+      store.nudgeSelection(grid, 0)
+      break
+    case 'ArrowUp':
+      e.preventDefault()
+      store.nudgeSelection(0, -grid)
+      break
+    case 'ArrowDown':
+      e.preventDefault()
+      store.nudgeSelection(0, grid)
+      break
+  }
+}

@@ -1,4 +1,4 @@
-import type Konva from 'konva'
+import Konva from 'konva'
 import type { KonvaEventObject } from 'konva/lib/Node'
 import { useEffect, useRef, useState } from 'react'
 import { Layer, Stage } from 'react-konva'
@@ -14,6 +14,10 @@ import { INITIAL_SCALE, screenToWorld, zoomAt } from './viewport'
 import type { Viewport } from './viewport'
 
 const ZOOM_PER_TICK = 1.1
+
+// Only the left button drags shapes and handles. Konva also allows the middle button by default,
+// which would move a shape whenever a middle-button pan happened to start on top of it.
+Konva.dragButtons = [0]
 
 /** The drawing surface: a pannable, zoomable stage showing the grid, the shapes and the active tool. */
 export function Canvas() {

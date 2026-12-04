@@ -21,7 +21,8 @@ export function FileMenu() {
     link.href = url
     link.download = EXPORT_NAME
     link.click()
-    URL.revokeObjectURL(url)
+    // Give the browser a moment to start the download before the link is released.
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
   const onFilePicked = async (e: React.ChangeEvent<HTMLInputElement>) => {

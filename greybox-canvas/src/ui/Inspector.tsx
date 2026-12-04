@@ -1,10 +1,23 @@
-import { useState } from 'react'
-import { bounds, resizeFootprint } from '../model/geometry'
+import { useEffect, useRef, useState } from 'react'
+import { bounds } from '../model/geometry'
+import { resizeFromCorner } from '../model/transform'
 import { COLOR_PALETTE } from '../model/types'
 import type { Shape } from '../model/types'
 import { formatCm } from '../model/format'
 import { useLayoutStore } from '../state/layoutStore'
-import { parseNumber } from './numberField'
+import { fieldCommit } from './numberField'
+
+/**
+ * Runs the callback when the component goes away. A field uses it to apply text that was typed
+ * but not yet confirmed, for example when another shape is clicked straight after typing.
+ */
+function useOnUnmount(callback: () => void): void {
+  const latest = useRef(callback)
+  useEffect(() => {
+    latest.current = callback
+  })
+  useEffect(() => () => latest.current(), [])
+}
 
 interface NumberFieldProps {
   label: string
@@ -21,16 +34,28 @@ interface NumberFieldProps {
  */
 function NumberField({ label, unit, value, min, onCommit }: NumberFieldProps) {
   const [text, setText] = useState(formatCm(value))
+  // Set by Escape so the blur it causes does not apply the text being abandoned.
+  const reverting = useRef(false)
 
   const commit = () => {
-    const parsed = parseNumber(text, min)
+    if (reverting.current) {
+      reverting.current = false
+      return
+    }
+    // Nothing is committed unless the text was actually edited into a valid number.
+    const parsed = fieldCommit(text, value, min)
     if (parsed === null) {
       setText(formatCm(value))
       return
     }
     setText(formatCm(parsed))
-    if (parsed !== value) onCommit(parsed)
+    onCommit(parsed)
   }
+
+  useOnUnmount(() => {
+    const parsed = fieldCommit(text, value, min)
+    if (parsed !== null) onCommit(parsed)
+  })
 
   return (
     <label className="field">
@@ -44,6 +69,7 @@ function NumberField({ label, unit, value, min, onCommit }: NumberFieldProps) {
         onKeyDown={(e) => {
           if (e.key === 'Enter') e.currentTarget.blur()
           if (e.key === 'Escape') {
+            reverting.current = true
             setText(formatCm(value))
             e.currentTarget.blur()
           }
@@ -59,6 +85,11 @@ function ShapeFields({ shape }: { shape: Shape }) {
   const patch = (changes: Partial<Shape>) => updateShapes({ [shape.id]: changes })
   const size = bounds(shape.footprint)
   const [name, setName] = useState(shape.name ?? '')
+  const revertingName = useRef(false)
+  const commitName = () => {
+    if (name !== (shape.name ?? '')) patch({ name: name.trim() || undefined })
+  }
+  useOnUnmount(commitName)
 
   return (
     <>
@@ -70,10 +101,16 @@ function ShapeFields({ shape }: { shape: Shape }) {
           value={name}
           onChange={(e) => setName(e.target.value)}
           onBlur={() => {
-            if (name !== (shape.name ?? '')) patch({ name: name.trim() || undefined })
+            if (revertingName.current) revertingName.current = false
+            else commitName()
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur()
+            if (e.key === 'Enter') e.currentTarget.blur()
+            if (e.key === 'Escape') {
+              revertingName.current = true
+              setName(shape.name ?? '')
+              e.currentTarget.blur()
+            }
           }}
         />
       </label>
@@ -83,7 +120,7 @@ function ShapeFields({ shape }: { shape: Shape }) {
         unit="cm"
         value={size.width}
         min={1}
-        onCommit={(width) => patch({ footprint: resizeFootprint(shape.footprint, width, size.height) })}
+        onCommit={(width) => patch(resizeFromCorner(shape, width, size.height))}
       />
       <NumberField
         key={`d${size.height}`}
@@ -91,7 +128,7 @@ function ShapeFields({ shape }: { shape: Shape }) {
         unit="cm"
         value={size.height}
         min={1}
-        onCommit={(depth) => patch({ footprint: resizeFootprint(shape.footprint, size.width, depth) })}
+        onCommit={(depth) => patch(resizeFromCorner(shape, size.width, depth))}
       />
       <NumberField
         key={`r${shape.rotation}`}

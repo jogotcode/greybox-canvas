@@ -68,6 +68,7 @@ test('gesture records one history entry for many transient updates', () => {
   s().updateShapes({ [id]: { position: [300, 100] } }, { transient: true })
   expect(s().past.length).toBe(before + 1)
   expect(s().doc.shapes[0].position).toEqual([300, 100])
+  s().endGesture()
   s().undo()
   expect(s().doc.shapes[0].position).toEqual([100, 100])
 })
@@ -210,4 +211,86 @@ test('cancelGesture restores the document from before the gesture and leaves no 
   expect(s().doc.shapes[0].position).toEqual([100, 100])
   expect(s().past.length).toBe(before)
   expect(s().future).toEqual([])
+})
+
+// --- Final review fixes ---
+
+test('a gesture that changes nothing leaves no undo step and keeps redo', () => {
+  const id = s().addShape(sq())
+  s().updateShapes({ [id]: { height: 500 } })
+  s().undo()
+  const past = s().past.length
+  const future = s().future.length
+  expect(future).toBe(1)
+  s().beginGesture()
+  s().updateShapes({ [id]: { position: [100, 100] } }, { transient: true })
+  s().endGesture()
+  expect(s().past.length).toBe(past)
+  expect(s().future.length).toBe(future)
+  expect(s().gestureActive).toBe(false)
+})
+
+test('a gesture that changes something keeps exactly one undo step', () => {
+  const id = s().addShape(sq())
+  const past = s().past.length
+  s().beginGesture()
+  expect(s().gestureActive).toBe(true)
+  s().updateShapes({ [id]: { position: [300, 100] } }, { transient: true })
+  s().endGesture()
+  expect(s().past.length).toBe(past + 1)
+  s().undo()
+  expect(s().doc.shapes[0].position).toEqual([100, 100])
+})
+
+test('cancelGesture also brings back the redo stack', () => {
+  const id = s().addShape(sq())
+  s().updateShapes({ [id]: { height: 500 } })
+  s().undo()
+  s().beginGesture()
+  s().updateShapes({ [id]: { position: [900, 900] } }, { transient: true })
+  s().cancelGesture()
+  expect(s().future.length).toBe(1)
+  expect(s().gestureActive).toBe(false)
+  s().redo()
+  expect(s().doc.shapes[0].height).toBe(500)
+})
+
+test('undo and redo do nothing while a gesture is in progress', () => {
+  const id = s().addShape(sq())
+  s().nudgeSelection(100, 0)
+  s().beginGesture()
+  s().updateShapes({ [id]: { position: [700, 700] } }, { transient: true })
+  s().undo()
+  expect(s().doc.shapes[0].position).toEqual([700, 700])
+  s().endGesture()
+})
+
+test('updateShapes with values that change nothing records no undo step', () => {
+  const id = s().addShape(sq())
+  const past = s().past.length
+  s().updateShapes({ [id]: { rotation: 0, position: [100, 100], footprint: sq().footprint } })
+  expect(s().past.length).toBe(past)
+})
+
+test('undo and redo leave the grid size alone', () => {
+  s().addShape(sq())
+  s().setGridSize(25)
+  s().undo()
+  expect(s().doc.gridSize).toBe(25)
+  expect(s().doc.shapes).toHaveLength(0)
+  s().setGridSize(50)
+  s().redo()
+  expect(s().doc.gridSize).toBe(50)
+  expect(s().doc.shapes).toHaveLength(1)
+})
+
+test('pen points live in the store and are dropped when the tool changes', () => {
+  s().setTool('pen')
+  s().setPenPoints([
+    [0, 0],
+    [100, 0],
+  ])
+  expect(s().penPoints).toHaveLength(2)
+  s().setTool('select')
+  expect(s().penPoints).toEqual([])
 })

@@ -1,0 +1,2 @@
+[["import type Konva from 'konva'\n","import Konva from 'konva'\n"],
+["const ZOOM_PER_TICK = 1.1\n","const ZOOM_PER_TICK = 1.1\n\n// Only the left button drags shapes and handles. Konva also allows the middle button by default,\n// which would move a shape whenever a middle-button pan happened to start on top of it.\nKonva.dragButtons = [0]\n"]]

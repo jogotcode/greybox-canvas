@@ -1,0 +1,1 @@
+[["        <select value={gridSize} onChange={(e) => setGridSize(Number(e.target.value))}>","        <select\n          value={gridSize}\n          onChange={(e) => {\n            setGridSize(Number(e.target.value))\n            // Hand the keyboard back to the canvas so arrow keys nudge shapes again.\n            e.target.blur()\n          }}\n        >"]]

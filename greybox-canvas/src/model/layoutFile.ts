@@ -1,4 +1,4 @@
-import { normalizeClockwise } from './geometry'
+import { normalizeClockwise, polygonProblem, recenter, rotatePoint } from './geometry'
 import { DEFAULT_COLOR } from './types'
 import type { LayoutDocument, Shape, Vec2 } from './types'
 
@@ -93,12 +93,22 @@ function parseShape(raw: unknown, where: string): Shape | string {
     return `${where}.color must be text`
   }
 
+  const problem = polygonProblem(raw.footprint as Vec2[])
+  if (problem === 'crossing') return `${where}.footprint crosses itself`
+  if (problem === 'noArea') return `${where}.footprint has no area`
+
+  // The editor relies on footprints being centred on their own origin. A file written by hand or
+  // by another tool may not be, so centre it here and move the origin to match; the shape stays
+  // exactly where it was in the world.
+  const { footprint, center } = recenter(raw.footprint as Vec2[])
+  const offset = rotatePoint(center, raw.rotation)
+
   const shape: Shape = {
     id: raw.id,
     role: raw.role ?? 'block',
-    position: [raw.position[0], raw.position[1]],
+    position: [raw.position[0] + offset[0] + 0, raw.position[1] + offset[1] + 0],
     rotation: raw.rotation,
-    footprint: (raw.footprint as Vec2[]).map(([x, y]) => [x, y]),
+    footprint,
     height: raw.height,
     elevation: raw.elevation,
     color: raw.color ?? DEFAULT_COLOR,
@@ -123,6 +133,9 @@ export function parseLayout(text: string): ParseResult {
   }
   if (!isNumber(raw.version) || raw.version < 1) {
     return { ok: false, error: 'version must be a number, 1 or higher' }
+  }
+  if (raw.units !== undefined && raw.units !== 'cm') {
+    return { ok: false, error: 'units must be "cm"; this editor only reads centimeters' }
   }
   if (!isNumber(raw.gridSize) || raw.gridSize <= 0) {
     return { ok: false, error: 'gridSize must be a positive number of cm' }

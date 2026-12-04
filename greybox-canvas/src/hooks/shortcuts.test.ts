@@ -1,0 +1,129 @@
+import { beforeEach, expect, test } from 'vitest'
+import { makeShape, useLayoutStore } from '../state/layoutStore'
+import { handleShortcut } from './shortcuts'
+import type { ShortcutEvent } from './shortcuts'
+
+const s = () => useLayoutStore.getState()
+const sq = () =>
+  makeShape({
+    position: [100, 100],
+    footprint: [
+      [-50, -50],
+      [50, -50],
+      [50, 50],
+      [-50, 50],
+    ],
+  })
+
+let prevented = 0
+const key = (k: string, extra: Partial<ShortcutEvent> = {}): ShortcutEvent => ({
+  key: k,
+  ctrlKey: false,
+  metaKey: false,
+  shiftKey: false,
+  altKey: false,
+  target: null,
+  preventDefault: () => {
+    prevented++
+  },
+  ...extra,
+})
+const press = (k: string, extra: Partial<ShortcutEvent> = {}, pointerDown = false) =>
+  handleShortcut(key(k, extra), { pointerDown })
+
+beforeEach(() => {
+  s().newDocument()
+  s().setTool('select')
+  prevented = 0
+})
+
+test('tool keys switch tools', () => {
+  press('p')
+  expect(s().tool).toBe('pen')
+  press('A')
+  expect(s().tool).toBe('editPoints')
+})
+
+test('every shortcut is ignored while a mouse button is held', () => {
+  const id = s().addShape(sq())
+  press('Delete', {}, true)
+  press('z', { ctrlKey: true }, true)
+  press('p', {}, true)
+  press('Escape', {}, true)
+  expect(s().doc.shapes.map((sh) => sh.id)).toEqual([id])
+  expect(s().tool).toBe('select')
+  expect(s().selection).toEqual([id])
+})
+
+test('every shortcut is ignored while a gesture is in progress', () => {
+  s().addShape(sq())
+  s().beginGesture()
+  press('Delete')
+  press('v')
+  expect(s().doc.shapes).toHaveLength(1)
+  s().endGesture()
+})
+
+test('shortcuts are ignored while typing in a text field', () => {
+  s().addShape(sq())
+  press('Delete', { target: { tagName: 'INPUT' } })
+  press('p', { target: { tagName: 'TEXTAREA' } })
+  expect(s().doc.shapes).toHaveLength(1)
+  expect(s().tool).toBe('select')
+})
+
+test('with the grid dropdown focused, tool keys and delete still work but arrows are left to it', () => {
+  const id = s().addShape(sq())
+  const select = { target: { tagName: 'SELECT' } }
+  press('ArrowRight', select)
+  expect(s().doc.shapes[0].position).toEqual([100, 100])
+  press('p', select)
+  expect(s().tool).toBe('pen')
+  s().setTool('select')
+  s().select([id])
+  press('Delete', select)
+  expect(s().doc.shapes).toHaveLength(0)
+})
+
+test('in the pen tool with points placed, Backspace and Ctrl+Z remove the last point only', () => {
+  const id = s().addShape(sq())
+  s().setTool('pen')
+  s().setPenPoints([
+    [0, 0],
+    [100, 0],
+    [100, 100],
+  ])
+  press('Backspace')
+  expect(s().penPoints).toHaveLength(2)
+  press('z', { ctrlKey: true })
+  expect(s().penPoints).toHaveLength(1)
+  expect(s().doc.shapes.map((sh) => sh.id)).toEqual([id])
+})
+
+test('in the pen tool with no points, Ctrl+Z undoes as usual', () => {
+  s().addShape(sq())
+  s().setTool('pen')
+  press('z', { ctrlKey: true })
+  expect(s().doc.shapes).toHaveLength(0)
+})
+
+test('Alt on its own is swallowed so the browser menu does not take focus', () => {
+  press('Alt', { altKey: true })
+  expect(prevented).toBe(1)
+})
+
+test('undo, redo, duplicate, nudge and escape', () => {
+  const id = s().addShape(sq())
+  press('ArrowRight')
+  expect(s().doc.shapes[0].position).toEqual([200, 100])
+  press('z', { ctrlKey: true })
+  expect(s().doc.shapes[0].position).toEqual([100, 100])
+  press('z', { ctrlKey: true, shiftKey: true })
+  expect(s().doc.shapes[0].position).toEqual([200, 100])
+  press('d', { ctrlKey: true })
+  expect(s().doc.shapes).toHaveLength(2)
+  const token = s().cancelToken
+  press('Escape')
+  expect(s().cancelToken).toBe(token + 1)
+  expect(id).toBeTruthy()
+})

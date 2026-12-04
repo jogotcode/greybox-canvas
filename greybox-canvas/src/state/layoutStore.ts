@@ -30,6 +30,10 @@ export interface LayoutState {
   selectedVertex: number | null
   /** Bumped by Escape. Tools drop any in-progress work when it changes. */
   cancelToken: number
+  /** True between beginGesture and endGesture or cancelGesture, while a drag is in progress. */
+  gestureActive: boolean
+  /** Points placed so far by the Pen tool, in world cm. */
+  penPoints: Vec2[]
 
   setTool(tool: Tool): void
   setActivePreset(id: PresetId): void
@@ -40,7 +44,9 @@ export interface LayoutState {
   addShape(shape: Omit<Shape, 'id'>): string
   /** Call once at the start of a drag. Records one undo step for the whole gesture. */
   beginGesture(): void
-  /** Abandons the gesture begun with beginGesture: restores the layout and drops its undo step. */
+  /** Call when the drag finishes. If it changed nothing, its undo step is dropped and redo kept. */
+  endGesture(): void
+  /** Abandons the gesture: restores the layout and redo stack, and drops its undo step. */
   cancelGesture(): void
   /** Patches shapes by id. Pass transient during a gesture so no extra undo steps are made. */
   updateShapes(patches: Record<string, Partial<Shape>>, opts?: { transient?: boolean }): void
@@ -63,6 +69,7 @@ export interface LayoutState {
   openShapeMenu(at: Vec2): void
   closeShapeMenu(): void
   setSelectedVertex(i: number | null): void
+  setPenPoints(points: Vec2[]): void
   cancelCurrent(): void
 }
 
@@ -81,6 +88,11 @@ export function makeShape(
 }
 
 let messageTimer: ReturnType<typeof setTimeout> | undefined
+
+/** What the layout and redo stack were when the current gesture began. */
+let gesture: { doc: LayoutDocument; future: LayoutDocument[] } | null = null
+
+const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 export const useLayoutStore = create<LayoutState>()((set, get) => {
   /** Pushes the current document onto the undo stack and clears redo. */
@@ -116,8 +128,10 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     shapeMenuAt: null,
     selectedVertex: null,
     cancelToken: 0,
+    gestureActive: false,
+    penPoints: [],
 
-    setTool: (tool) => set({ tool, selectedVertex: null }),
+    setTool: (tool) => set({ tool, selectedVertex: null, penPoints: [] }),
     setActivePreset: (activePreset) => set({ activePreset }),
     setGridSize: (gridSize) => set({ doc: { ...get().doc, gridSize } }),
     select: (ids) => set({ selection: ids, selectedVertex: null }),
@@ -130,17 +144,49 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       return id
     },
 
-    beginGesture: () => record(),
+    beginGesture: () => {
+      if (gesture) return
+      gesture = { doc: get().doc, future: get().future }
+      record()
+      set({ gestureActive: true })
+    },
+
+    endGesture: () => {
+      if (!gesture) return
+      const { doc, past } = get()
+      if (sameValue(gesture.doc.shapes, doc.shapes)) {
+        // Nothing moved, so this gesture should not cost an undo step or the redo stack.
+        set({ doc: { ...gesture.doc, gridSize: doc.gridSize }, past: past.slice(0, -1), future: gesture.future })
+      }
+      gesture = null
+      set({ gestureActive: false })
+    },
 
     cancelGesture: () => {
-      const { past } = get()
-      if (past.length === 0) return
-      set({ doc: past[past.length - 1], past: past.slice(0, -1) })
+      if (!gesture) return
+      const { doc, past } = get()
+      set({
+        doc: { ...gesture.doc, gridSize: doc.gridSize },
+        past: past.slice(0, -1),
+        future: gesture.future,
+        gestureActive: false,
+      })
+      gesture = null
     },
 
     updateShapes: (patches, opts) => {
       if (Object.keys(patches).length === 0) return
-      if (!opts?.transient) record()
+      if (!opts?.transient) {
+        // An edit that leaves every value as it was is not worth an undo step.
+        const changes = get().doc.shapes.some((sh) => {
+          const patch = patches[sh.id] as Record<string, unknown> | undefined
+          if (!patch) return false
+          const current = sh as unknown as Record<string, unknown>
+          return Object.keys(patch).some((key) => !sameValue(patch[key], current[key]))
+        })
+        if (!changes) return
+        record()
+      }
       applyPatches(patches)
     },
 
@@ -198,9 +244,10 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     },
 
     undo: () => {
-      const { past, future, doc, selection } = get()
-      if (past.length === 0) return
-      const previous = past[past.length - 1]
+      const { past, future, doc, selection, gestureActive } = get()
+      if (past.length === 0 || gestureActive) return
+      // The grid size is a view setting, not part of history, so it carries over.
+      const previous = { ...past[past.length - 1], gridSize: doc.gridSize }
       set({
         doc: previous,
         past: past.slice(0, -1),
@@ -211,9 +258,9 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     },
 
     redo: () => {
-      const { past, future, doc, selection } = get()
-      if (future.length === 0) return
-      const next = future[0]
+      const { past, future, doc, selection, gestureActive } = get()
+      if (future.length === 0 || gestureActive) return
+      const next = { ...future[0], gridSize: doc.gridSize }
       set({
         doc: next,
         past: [...past, doc],
@@ -223,7 +270,18 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       })
     },
 
-    loadDocument: (doc) => set({ doc, past: [], future: [], selection: [], selectedVertex: null }),
+    loadDocument: (doc) => {
+      gesture = null
+      set({
+        doc,
+        past: [],
+        future: [],
+        selection: [],
+        selectedVertex: null,
+        gestureActive: false,
+        penPoints: [],
+      })
+    },
     newDocument: () => get().loadDocument(emptyDocument()),
 
     setCursorWorld: (cursorWorld) => set({ cursorWorld }),
@@ -237,6 +295,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     openShapeMenu: (at) => set({ shapeMenuAt: at }),
     closeShapeMenu: () => set({ shapeMenuAt: null }),
     setSelectedVertex: (selectedVertex) => set({ selectedVertex }),
+    setPenPoints: (penPoints) => set({ penPoints }),
     cancelCurrent: () =>
       set({ cancelToken: get().cancelToken + 1, shapeMenuAt: null, selectedVertex: null }),
   }

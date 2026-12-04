@@ -1,3 +1,3 @@
-[["import { ShapeMenu } from './ui/ShapeMenu'\n","import { FileMenu } from './ui/FileMenu'\nimport { Inspector } from './ui/Inspector'\nimport { ShapeMenu } from './ui/ShapeMenu'\n"],
-["      <Toolbar />\n","      <Toolbar>\n        <FileMenu />\n      </Toolbar>\n"],
-["        <Canvas />\n","        <Canvas />\n        <Inspector />\n"]]
+[["import { bounds, resizeFootprint } from '../model/geometry'\n","import { bounds } from '../model/geometry'\nimport { resizeFromCorner } from '../model/transform'\n"],
+["        onCommit={(width) => patch({ footprint: resizeFootprint(shape.footprint, width, size.height) })}","        onCommit={(width) => patch(resizeFromCorner(shape, width, size.height))}"],
+["        onCommit={(depth) => patch({ footprint: resizeFootprint(shape.footprint, size.width, depth) })}","        onCommit={(depth) => patch(resizeFromCorner(shape, size.width, depth))}"]]

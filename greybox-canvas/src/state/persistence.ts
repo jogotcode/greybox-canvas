@@ -30,3 +30,15 @@ export function saveToStorage(storage: StorageLike, doc: LayoutDocument): void {
     // Nothing useful to do; the layout is still in memory.
   }
 }
+
+/**
+ * Gets hold of the browser's storage. Some browsers throw on merely touching localStorage when
+ * site data is blocked; in that case this returns null and the app runs without autosave.
+ */
+export function openStorage(get: () => StorageLike): StorageLike | null {
+  try {
+    return get()
+  } catch {
+    return null
+  }
+}
