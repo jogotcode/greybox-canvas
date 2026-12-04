@@ -3,7 +3,7 @@
 A browser sketchpad for blocking out level layouts in Unreal Engine units. You place and draw
 shapes top-down on a grid, and the layout exports as a JSON file whose numbers are plain
 centimeters, ready for an Unreal plugin to turn into greybox geometry. The plugin is a later
-feature; this is feature one, the canvas.
+feature. Built so far: the canvas, then labels and rooms.
 
 ## Run
 
@@ -25,7 +25,8 @@ static build in `dist/`.
 | R | Shape tool: drag to place the current preset at that size, or click for 100 x 100 cm. |
 | P | Pen tool: click to place points. Click the first point, press Enter, or double-click to close. |
 | A | Edit Points tool: drag a point, click an edge to add a point, Delete removes the selected point. |
-| Right-click empty canvas | Opens the shape menu at the pointer. |
+| L | Opens the Labels pop-out for the selected shapes. |
+| Right-click empty canvas or a room's floor | Opens the shape menu at the pointer. |
 | Alt (held) | Turns grid snapping off for the current drag or click. Free values still land on 0.1 cm. |
 | Backspace or Ctrl+Z (Pen) | Removes the last point placed. |
 | Space + drag, or middle-drag | Pan. |
@@ -43,6 +44,51 @@ The panel on the right edits the selected shape: name, width, depth, rotation, h
 elevation and color. Type a number and press Enter. Width and depth grow from the shape's own
 top-left corner, so a wall on the grid stays on the grid.
 
+## Labels
+
+A label ties shapes to shared values. Change the label and every shape wearing it changes at
+once, as one undo step. Select one or more shapes, then press L or the **Labels** button in the
+panel to open the pop-out.
+
+| Kind | Holds | What a shape wearing it gets |
+|---|---|---|
+| Measurement label | any of width, depth, height | those values; it keeps its own outline |
+| Shape label | an outline and a height | that outline and height |
+| Room (built in) | nothing to edit | walls, a floor and a ceiling |
+
+- **New measurement label** asks for a name and up to three numbers and gives it to the
+  selection. A "tall wall" with only a height leaves each wall its own length.
+- **New label from this shape** makes a shape label from the one selected shape. Any shape given
+  that label becomes that shape.
+- Click a label in the list to give it to the selection, and again to take it off. A shape wears
+  one label of your own at a time; Room can sit on top of it.
+- The pencil opens a label's name and numbers for editing. The bin deletes it; shapes that wore
+  it stay as they are.
+- To change a shape label's outline: take the label off one shape, reshape it, then press the
+  redefine button on that label. Every other shape with the label follows.
+- Whatever a label sets is locked on the shape: the box in the panel is read-only and says which
+  label it comes from. A label that sets the outline, width or depth also takes away the resize
+  handles and the Edit Points tool for that shape. Moving and rotating always work.
+- A change made by a label keeps the shape's own top-left corner where it is.
+
+## Rooms
+
+Room hollows a shape out. The outline you drew is the outside of the walls, and the walls grow
+inward by the **Wall** thickness in the panel, 20 cm unless you change it. The floor and ceiling
+sit inside the shape's height and are as thick as the walls.
+
+Rooms hold other shapes, so they stay out of the way:
+
+- Rooms draw underneath blocks, and a larger room underneath a smaller one.
+- Click anywhere in a room to select it. Drag a wall to move it.
+- Dragging on the floor of a room that is not selected draws a selection box. A box drawn wholly
+  on the floor picks what stands in the room, not the room.
+- Once a room is selected, dragging its floor moves it.
+
+Any change that would leave a room with walls that do not fit, or no taller than twice its wall
+thickness, is refused with a message. That includes a label edit: if it would break one room,
+nothing changes.
+
 ## Saving
 
 The layout autosaves to the browser on every change, so a refresh loses nothing. **Export**
@@ -55,20 +101,36 @@ new one if you want to keep it.
 ```json
 {
   "format": "greybox-layout",
-  "version": 1,
+  "version": 2,
   "units": "cm",
   "gridSize": 100,
+  "labels": [
+    { "id": "l_8k2m4x0p9qzt", "name": "tall wall", "height": 500 },
+    { "id": "l_p0q7r3s1u5vw", "name": "pillar", "footprint": [[-50, -50], [50, -50], [50, 50], [-50, 50]], "height": 400 }
+  ],
   "shapes": [
     {
       "id": "s_01hx3k9q2mzt",
       "name": "north wall",
       "role": "block",
+      "label": "l_8k2m4x0p9qzt",
       "position": [400, 10],
       "rotation": 0,
       "footprint": [[-400, -10], [400, -10], [400, 10], [-400, 10]],
-      "height": 300,
+      "height": 500,
       "elevation": 0,
       "color": "#8fa3bf"
+    },
+    {
+      "id": "s_7c2d9f4k1m8n",
+      "role": "room",
+      "room": { "wallThickness": 20 },
+      "position": [400, 320],
+      "rotation": 0,
+      "footprint": [[-400, -300], [400, -300], [400, 300], [-400, 300]],
+      "height": 300,
+      "elevation": 0,
+      "color": "#c9a26b"
     }
   ]
 }
@@ -81,20 +143,37 @@ new one if you want to keep it.
   `elevation` run along Unreal +Z.
 - `rotation` is in degrees, positive clockwise on screen, which is positive yaw in Unreal.
 - `footprint` is written clockwise as seen on screen.
-- `role` is always `"block"` for now: a solid volume. A later labeling feature will add other
-  values, so readers should accept them.
+- `role` is `"block"`, a solid volume, or `"room"`. Later features may add other values, so
+  readers should accept them and treat them as blocks.
+- A room has `room.wallThickness`. To build one, a reader needs only `footprint`, `height`,
+  `elevation` and that number: walls stand on the outline and grow inward by the thickness; the
+  floor is a slab of the same thickness sitting on `elevation`; the ceiling is a slab of the same
+  thickness ending at `elevation + height`. Both slabs cover the whole outline.
+- `labels` is left out when there are none. A label with a `footprint` is a shape label and also
+  has a `height`. A label without one is a measurement label with any of `width`, `depth` and
+  `height`. A shape's `label` is the id of the label it wears.
+- Shapes always hold their real, final `footprint` and `height`. A reader that ignores `labels`
+  and `label` still builds the correct level.
+- Version 1 files, from before labels and rooms, still load.
 - Fields the editor does not recognise are kept when a file is imported and exported again.
+- On import, a shape that disagrees with the label it wears is brought into line with the label.
+  A label with no name, a repeated name or id, a measurement under 1 cm, a shape whose `label` is
+  not in the file, and a room whose walls do not fit are each rejected with a message.
 - On import, `units` must be `"cm"`. A footprint that is not centred on its origin is centred
   and `position` adjusted to match, so the shape does not move. Footprints that cross themselves
   or have no area are rejected with a message naming the shape.
 
 ## Code layout
 
-- `src/model/` is plain TypeScript with no React: geometry, snapping, presets, placement and the
-  file format. It is fully unit tested.
+- `src/model/` is plain TypeScript with no React: geometry, snapping, presets, placement, label
+  rules, room geometry and the file format. It is fully unit tested.
 - `src/state/` holds the zustand store (the layout, selection, undo history) and browser autosave.
 - `src/canvas/` holds the Konva stage and one component per tool.
-- `src/ui/` holds the toolbar, shape menu, inspector, file menu and status bar.
+- `src/ui/` holds the toolbar, shape menu, inspector, Labels pop-out, file menu and status bar.
+
+One rule holds for every shape in a layout: it agrees with the label it wears, and if it is a
+room its walls fit (`shapeProblem` in `src/model/labels.ts`). The store refuses any change that
+would break it, so no tool can.
 
 ## Known gaps
 
@@ -107,4 +186,8 @@ new one if you want to keep it.
   button or a right-click on empty canvas.
 - The Pen places points by clicking. There is no dragged freehand stroke.
 - There is one layout per browser. A library of saved layouts is not built yet.
-- No doorways, rooms, 3D preview or Unreal plugin yet. Those are later features.
+- Labels belong to the layout they were made in. They do not carry over to a new layout.
+- A room's floor and ceiling cannot be edited on their own yet, and shapes cannot have holes cut
+  in them. Those are the next two features.
+- New shapes are always plain blocks. A label is given after placing.
+- No doorways, 3D preview or Unreal plugin yet. Those are later features.
