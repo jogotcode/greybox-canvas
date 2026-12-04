@@ -1,0 +1,26 @@
+import type { Vec2 } from './types'
+
+/** Grid cell sizes in cm, matching Unreal's standard snap steps. */
+export const GRID_SIZES = [10, 25, 50, 100] as const
+export const DEFAULT_GRID = 100
+/** Rotation snap step in degrees. */
+export const ROTATION_STEP = 15
+
+export function snapValue(v: number, step: number): number {
+  // Adding 0 turns a negative zero into a plain zero.
+  return Math.round(v / step) * step + 0
+}
+
+export function snapPoint(p: Vec2, step: number): Vec2 {
+  return [snapValue(p[0], step), snapValue(p[1], step)]
+}
+
+/** Snaps to ROTATION_STEP and normalises into [0, 360). */
+export function snapAngle(deg: number): number {
+  const snapped = snapValue(deg, ROTATION_STEP)
+  return ((snapped % 360) + 360) % 360
+}
+
+export function maybeSnapPoint(p: Vec2, step: number, snapping: boolean): Vec2 {
+  return snapping ? snapPoint(p, step) : [p[0], p[1]]
+}
