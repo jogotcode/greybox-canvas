@@ -200,3 +200,14 @@ test('setFootprint refuses a polygon with no area', () => {
   ).toBe(false)
   expect(s().doc.shapes[0].footprint).toEqual(sq().footprint)
 })
+
+test('cancelGesture restores the document from before the gesture and leaves no undo or redo step', () => {
+  const id = s().addShape(sq())
+  const before = s().past.length
+  s().beginGesture()
+  s().updateShapes({ [id]: { position: [900, 900] } }, { transient: true })
+  s().cancelGesture()
+  expect(s().doc.shapes[0].position).toEqual([100, 100])
+  expect(s().past.length).toBe(before)
+  expect(s().future).toEqual([])
+})

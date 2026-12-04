@@ -1,3 +1,2 @@
-[["import { isSelfIntersecting, recenter, rotatePoint } from '../model/geometry'","import { polygonProblem, recenter, rotatePoint } from '../model/geometry'"],
-["      if (footprint.length < 3 || isSelfIntersecting(footprint)) return false","      if (polygonProblem(footprint) !== null) return false"],
-["   * Refuses (returns false, changes nothing) under three points or if edges would cross.","   * Refuses (returns false, changes nothing) under three points, with no area, or if edges cross."]]
+[["  beginGesture(): void\n","  beginGesture(): void\n  /** Abandons the gesture begun with beginGesture: restores the layout and drops its undo step. */\n  cancelGesture(): void\n"],
+["    beginGesture: () => record(),\n","    beginGesture: () => record(),\n\n    cancelGesture: () => {\n      const { past } = get()\n      if (past.length === 0) return\n      set({ doc: past[past.length - 1], past: past.slice(0, -1) })\n    },\n"]]

@@ -61,3 +61,23 @@ test('right triangle has its right angle bottom-left', () => {
     [-100, 50],
   ])
 })
+
+test('regular polygons come out as clean numbers, with no floating-point noise', () => {
+  expect(presetById('hexagon').generate(300, 300)).toEqual([
+    [0, -150],
+    [150, -75],
+    [150, 75],
+    [0, 150],
+    [-150, 75],
+    [-150, -75],
+  ])
+  for (const id of ['pentagon', 'octagon', 'circle'] as const) {
+    for (const [x, y] of presetById(id).generate(400, 200)) {
+      expect(Math.abs(x)).toBeLessThanOrEqual(200)
+      expect(Math.abs(y)).toBeLessThanOrEqual(100)
+      // Every coordinate is a multiple of a millionth of a centimeter.
+      expect(Math.round(x * 1e6) / 1e6).toBe(x)
+      expect(Math.round(y * 1e6) / 1e6).toBe(y)
+    }
+  }
+})

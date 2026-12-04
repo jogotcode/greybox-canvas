@@ -3,6 +3,7 @@ import type { KonvaEventObject } from 'konva/lib/Node'
 import { useEffect, useRef, useState } from 'react'
 import { Layer, Stage } from 'react-konva'
 import { useLayoutStore } from '../state/layoutStore'
+import { EditPointsTool } from './EditPointsTool'
 import { GridLayer } from './GridLayer'
 import { PenTool } from './PenTool'
 import { SelectTool } from './SelectTool'
@@ -149,6 +150,7 @@ export function Canvas() {
           {tool === 'select' && <SelectTool {...toolProps} />}
           {tool === 'shape' && <ShapeTool {...toolProps} />}
           {tool === 'pen' && <PenTool {...toolProps} />}
+          {tool === 'editPoints' && <EditPointsTool {...toolProps} />}
         </Layer>
       </Stage>
     </div>

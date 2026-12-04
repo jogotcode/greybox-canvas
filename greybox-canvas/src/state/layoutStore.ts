@@ -40,6 +40,8 @@ export interface LayoutState {
   addShape(shape: Omit<Shape, 'id'>): string
   /** Call once at the start of a drag. Records one undo step for the whole gesture. */
   beginGesture(): void
+  /** Abandons the gesture begun with beginGesture: restores the layout and drops its undo step. */
+  cancelGesture(): void
   /** Patches shapes by id. Pass transient during a gesture so no extra undo steps are made. */
   updateShapes(patches: Record<string, Partial<Shape>>, opts?: { transient?: boolean }): void
   /**
@@ -129,6 +131,12 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     },
 
     beginGesture: () => record(),
+
+    cancelGesture: () => {
+      const { past } = get()
+      if (past.length === 0) return
+      set({ doc: past[past.length - 1], past: past.slice(0, -1) })
+    },
 
     updateShapes: (patches, opts) => {
       if (Object.keys(patches).length === 0) return

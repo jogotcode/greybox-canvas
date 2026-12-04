@@ -12,6 +12,7 @@ import {
   resizeFootprint,
   rotatePoint,
   signedArea,
+  toLocal,
   toWorld,
 } from './geometry'
 import type { Vec2 } from './types'
@@ -221,4 +222,16 @@ test('polygonProblem reports a repeated neighbouring point as no area or crossin
 test('distanceToSegment measures to the nearest point on the segment', () => {
   expect(distanceToSegment([50, 30], [0, 0], [100, 0])).toBe(30)
   expect(distanceToSegment([130, 40], [0, 0], [100, 0])).toBe(50)
+})
+
+test('toLocal undoes toWorld for a rotated, moved shape', () => {
+  const shape = { position: [1000, 500] as Vec2, rotation: 90, footprint: [[100, 0]] as Vec2[] }
+  const [world] = toWorld(shape)
+  const local = toLocal(shape, world)
+  expect(local[0]).toBeCloseTo(100)
+  expect(local[1]).toBeCloseTo(0)
+})
+
+test('toLocal is exact for an unrotated shape', () => {
+  expect(toLocal({ position: [100, 100], rotation: 0 }, [250, 50])).toEqual([150, -50])
 })

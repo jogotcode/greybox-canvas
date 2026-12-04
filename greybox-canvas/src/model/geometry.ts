@@ -200,3 +200,11 @@ export function resizeFootprint(points: Vec2[], width: number, height: number): 
     axis(y, b.min[1], b.max[1], b.center[1], height),
   ])
 }
+
+/** Converts a world point into a shape's local space. The inverse of toWorld for one point. */
+export function toLocal(shape: Pick<Shape, 'position' | 'rotation'>, world: Vec2): Vec2 {
+  return rotatePoint(
+    [world[0] - shape.position[0], world[1] - shape.position[1]],
+    -shape.rotation,
+  )
+}

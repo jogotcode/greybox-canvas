@@ -8,6 +8,21 @@ function isTyping(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)
 }
 
+/** Removes the point picked in the Edit Points tool, unless that would leave fewer than three. */
+function deleteSelectedVertex(): void {
+  const store = useLayoutStore.getState()
+  const shape = store.doc.shapes.find((sh) => sh.id === store.selection[0])
+  const index = store.selectedVertex
+  if (!shape || index === null) return
+  const footprint = shape.footprint.filter((_, i) => i !== index)
+  if (footprint.length < 3) {
+    store.showMessage('A shape needs at least 3 points')
+    return
+  }
+  if (store.setFootprint(shape.id, footprint)) store.setSelectedVertex(null)
+  else store.showMessage('Removing that point would make the shape cross itself')
+}
+
 /** Global keyboard shortcuts. Ignored while the user is typing in a field. */
 export function useKeyboardShortcuts(): void {
   useEffect(() => {
@@ -44,7 +59,8 @@ export function useKeyboardShortcuts(): void {
         case 'Delete':
         case 'Backspace':
           e.preventDefault()
-          store.deleteShapes(store.selection)
+          if (store.tool === 'editPoints' && store.selectedVertex !== null) deleteSelectedVertex()
+          else store.deleteShapes(store.selection)
           break
         case 'Escape':
           store.cancelCurrent()

@@ -38,9 +38,12 @@ function regularPolygon(sides: number) {
       unit.push([Math.cos(angle), Math.sin(angle)])
     }
     const b = bounds(unit)
+    // Rounding to a millionth of a cm removes the noise sine and cosine leave behind, so a
+    // hexagon's points are 75 and 150 rather than 74.99999999999999.
+    const clean = (v: number) => Math.round(v * 1e6) / 1e6 + 0
     return unit.map(([x, y]) => [
-      ((x - b.center[0]) / b.width) * w,
-      ((y - b.center[1]) / b.height) * h,
+      clean(((x - b.center[0]) / b.width) * w),
+      clean(((y - b.center[1]) / b.height) * h),
     ])
   }
 }
