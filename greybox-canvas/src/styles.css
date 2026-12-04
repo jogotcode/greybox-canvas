@@ -29,6 +29,9 @@ body {
   display: grid;
   /* The toolbar is one row tall when it fits and wraps onto a second in a narrow window. */
   grid-template-rows: auto 1fr 26px;
+  /* One column exactly as wide as the window. Without this a long status line would widen
+     the whole app and push the right-hand buttons off screen in a narrow window. */
+  grid-template-columns: minmax(0, 1fr);
   height: 100%;
 }
 
@@ -73,11 +76,13 @@ body {
   display: flex;
   font-variant-numeric: tabular-nums;
   gap: 22px;
+  overflow: hidden;
   padding: 0 12px;
   white-space: pre;
 }
 
 .status-cursor {
+  flex: none;
   min-width: 190px;
 }
 
@@ -585,4 +590,9 @@ select:focus-visible {
 .field select:focus {
   border-color: var(--accent);
   outline: none;
+}
+
+.build-on-top {
+  margin-top: 2px;
+  width: 100%;
 }

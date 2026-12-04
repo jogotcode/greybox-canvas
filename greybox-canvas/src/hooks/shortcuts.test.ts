@@ -274,3 +274,34 @@ test('a key belongs to the canvas only when no text box or pop-out has it', () =
   s().openLabelMenu()
   expect(keyIsForCanvas({ target: null })).toBe(false)
 })
+
+// --- Relative grids ---
+
+const topGrids = () => (s().doc.grids ?? []).filter((g) => g.on !== undefined)
+
+test('T builds on top of the one selected shape', () => {
+  const id = s().addShape(sq())
+  press('t')
+  expect(topGrids()).toHaveLength(1)
+  expect(topGrids()[0].on).toBe(id)
+  expect(s().doc.activeGrid).toBe(topGrids()[0].id)
+})
+
+test('T does nothing with none or several selected', () => {
+  press('t')
+  const a = s().addShape(sq())
+  const b = s().addShape(sq())
+  s().select([a, b])
+  press('t')
+  expect(topGrids()).toHaveLength(0)
+})
+
+test('T does nothing while a pop-out is open', () => {
+  s().addShape(sq())
+  s().openGridMenu()
+  press('t')
+  s().closeGridMenu()
+  s().openLabelMenu()
+  press('t')
+  expect(topGrids()).toHaveLength(0)
+})

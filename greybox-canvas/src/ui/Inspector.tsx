@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { useOnUnmount } from '../hooks/useOnUnmount'
 import { bounds } from '../model/geometry'
-import { allGrids, gridIdOf } from '../model/grids'
+import { allGrids, gridIdOf, gridOn } from '../model/grids'
 import { labelOf, locksFor } from '../model/labels'
 import { isRoom } from '../model/room'
 import { resizeFromCorner } from '../model/transform'
@@ -117,6 +117,24 @@ function GridField({ shapes }: { shapes: Shape[] }) {
         ))}
       </select>
     </label>
+  )
+}
+
+/**
+ * Makes a grid at the top of the shape and switches to it, so the next shapes land on top.
+ * The grid follows the shape's height from then on. A shape that already has one just goes to it.
+ */
+function BuildOnTop({ shape }: { shape: Shape }) {
+  const hasTop = useLayoutStore((s) => gridOn(s.doc, shape.id) !== undefined)
+  return (
+    <button
+      type="button"
+      className="label-open build-on-top"
+      title="Make a grid at the top of this shape and build on it (T). It follows the shape's height."
+      onClick={() => useLayoutStore.getState().buildOnTop(shape.id)}
+    >
+      {hasTop ? 'Go to its top grid' : 'Build on top'} <kbd>T</kbd>
+    </button>
   )
 }
 
@@ -236,6 +254,7 @@ const HINTS: [string, string][] = [
   ['A', 'Edit points'],
   ['L', 'Labels for the selection'],
   ['G', 'Grids: levels to build on'],
+  ['T', 'Build on top of the selected shape'],
   ['PgUp', 'Grid above. PgDn: grid below'],
   ['Alt', 'Hold to turn off snapping'],
   ['Space', 'Hold and drag to pan'],
@@ -260,6 +279,7 @@ export function Inspector() {
           {/* The key resets the fields' typed text when another shape is picked or it is renamed. */}
           <ShapeFields key={`${shape.id}:${shape.name ?? ''}`} shape={shape} />
           <GridField shapes={selected} />
+          <BuildOnTop shape={shape} />
           <LabelSection shapes={selected} />
         </>
       ) : selection.length > 1 ? (

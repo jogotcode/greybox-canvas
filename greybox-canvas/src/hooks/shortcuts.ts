@@ -118,6 +118,11 @@ export function handleShortcut(e: ShortcutEvent, ctx: ShortcutContext): void {
     store.openGridMenu()
     return
   }
+  if (key === 't') {
+    // Build on top of the one selected shape. With none or several there is no one top to use.
+    if (store.selection.length === 1) store.buildOnTop(store.selection[0])
+    return
+  }
   if (key === 'l') {
     if (store.selection.length > 0) store.openLabelMenu()
     return

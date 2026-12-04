@@ -9,7 +9,7 @@ import {
   shapesOn,
 } from '../model/grids'
 import { docGrids } from '../model/types'
-import type { GridDef } from '../model/types'
+import type { GridDef, LayoutDocument } from '../model/types'
 import { useLayoutStore } from '../state/layoutStore'
 import { EditField } from './EditField'
 
@@ -31,9 +31,11 @@ interface GridRowProps {
   active: boolean
   /** How many shapes are on this grid. */
   count: number
+  /** For a relative grid, what to call the shape it is built on. */
+  onName?: string
 }
 
-function GridRow({ grid, active, count }: GridRowProps) {
+function GridRow({ grid, active, count, onName }: GridRowProps) {
   const [editing, setEditing] = useState(false)
   // Ground is built in: it can be switched to, and nothing else.
   const builtIn = grid.id === GROUND_ID
@@ -55,7 +57,8 @@ function GridRow({ grid, active, count }: GridRowProps) {
           </span>
           <span className="label-name">{grid.name}</span>
           <span className="dim">
-            {formatCm(grid.height)} cm · {count} {count === 1 ? 'shape' : 'shapes'}
+            {formatCm(grid.height)} cm{onName ? ` · on ${onName}` : ''} · {count}{' '}
+            {count === 1 ? 'shape' : 'shapes'}
           </span>
         </button>
         {!builtIn && (
@@ -90,21 +93,34 @@ function GridRow({ grid, active, count }: GridRowProps) {
             initial={grid.name}
             onCommit={(text) => store().updateGrid(grid.id, { name: text })}
           />
-          <EditField
-            key={`h${grid.height}`}
-            label="Height"
-            unit="cm"
-            initial={formatCm(grid.height)}
-            onCommit={(text) => {
-              const height = readHeight(text)
-              return height !== null && store().updateGrid(grid.id, { height })
-            }}
-          />
-          <p className="dim note">Shapes on this grid move with it.</p>
+          {onName ? (
+            <p className="dim note">Follows the top of {onName}. Its height cannot be typed.</p>
+          ) : (
+            <>
+              <EditField
+                key={`h${grid.height}`}
+                label="Height"
+                unit="cm"
+                initial={formatCm(grid.height)}
+                onCommit={(text) => {
+                  const height = readHeight(text)
+                  return height !== null && store().updateGrid(grid.id, { height })
+                }}
+              />
+              <p className="dim note">Shapes on this grid move with it.</p>
+            </>
+          )}
         </div>
       )}
     </li>
   )
+}
+
+/** What to call the shape a relative grid is built on. Undefined for a plain grid. */
+function supportName(doc: LayoutDocument, grid: GridDef): string | undefined {
+  if (grid.on === undefined) return undefined
+  const name = doc.shapes.find((sh) => sh.id === grid.on)?.name?.trim()
+  return name || 'a shape'
 }
 
 /** The form that makes a grid. It opens already filled in, so Enter alone makes one. */
@@ -201,6 +217,7 @@ export function GridMenu() {
               grid={grid}
               active={grid.id === current}
               count={shapesOn(doc, grid.id).length}
+              onName={supportName(doc, grid)}
             />
           ))}
         </ul>
