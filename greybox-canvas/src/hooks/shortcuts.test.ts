@@ -178,3 +178,61 @@ test('undo and redo still work with the Labels pop-out open', () => {
   press('z', { ctrlKey: true, shiftKey: true })
   expect(s().doc.labels).toHaveLength(1)
 })
+
+// --- Grid layers ---
+
+const activeId = () => s().doc.activeGrid ?? 'ground'
+
+test('G opens the Grids pop-out', () => {
+  press('g')
+  expect(s().gridMenuOpen).toBe(true)
+})
+
+test('Page Up and Page Down step between grids', () => {
+  const level = s().addGrid({ name: 'Level 1', height: 300 })!
+  s().setActiveGrid('ground')
+  press('PageUp')
+  expect(activeId()).toBe(level)
+  press('PageDown')
+  expect(activeId()).toBe('ground')
+  expect(prevented).toBe(2)
+})
+
+test('Escape closes the Grids pop-out and keeps the selection', () => {
+  const id = s().addShape(sq())
+  s().openGridMenu()
+  const token = s().cancelToken
+  press('Escape')
+  expect(s().gridMenuOpen).toBe(false)
+  expect(s().selection).toEqual([id])
+  expect(s().cancelToken).toBe(token)
+})
+
+test('with the Grids pop-out open, other keys do nothing', () => {
+  const level = s().addGrid({ name: 'Level 1', height: 300 })!
+  s().setActiveGrid('ground')
+  const id = s().addShape(sq())
+  s().openGridMenu()
+  press('Backspace')
+  press('Delete')
+  press('ArrowRight')
+  press('d', { ctrlKey: true })
+  press('p')
+  press('l')
+  press('PageUp')
+  expect(s().doc.shapes).toHaveLength(1)
+  expect(s().doc.shapes[0].position).toEqual([100, 100])
+  expect(s().selection).toEqual([id])
+  expect(s().tool).toBe('select')
+  expect(activeId()).toBe('ground')
+  expect(s().gridMenuOpen).toBe(true)
+  press('z', { ctrlKey: true })
+  expect(s().doc.shapes).toHaveLength(0)
+  expect(level).toBeDefined()
+})
+
+test('G does not also type a g into the pop-out it opens', () => {
+  // The pop-out focuses its name box at once, so the key that opened it must not reach the box.
+  press('g')
+  expect(prevented).toBe(1)
+})

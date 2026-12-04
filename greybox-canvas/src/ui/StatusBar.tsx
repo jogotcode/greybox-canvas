@@ -1,3 +1,5 @@
+import { formatCm } from '../model/format'
+import { activeGrid } from '../model/grids'
 import { useLayoutStore } from '../state/layoutStore'
 
 export function StatusBar() {
@@ -5,13 +7,17 @@ export function StatusBar() {
   const gridSize = useLayoutStore((s) => s.doc.gridSize)
   const message = useLayoutStore((s) => s.message)
   const count = useLayoutStore((s) => s.doc.shapes.length)
+  const grid = useLayoutStore((s) => activeGrid(s.doc))
 
   return (
     <footer className="status-bar">
       <span className="status-cursor">
         {cursor ? `X ${Math.round(cursor[0])} cm   Y ${Math.round(cursor[1])} cm` : 'X —   Y —'}
       </span>
-      <span>Grid {gridSize} cm</span>
+      <span>Cell {gridSize} cm</span>
+      <span>
+        On {grid.name} · {formatCm(grid.height)} cm
+      </span>
       <span>
         {count} {count === 1 ? 'shape' : 'shapes'}
       </span>

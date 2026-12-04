@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { useOnUnmount } from '../hooks/useOnUnmount'
 import { bounds } from '../model/geometry'
+import { allGrids, gridIdOf } from '../model/grids'
 import { labelOf, locksFor } from '../model/labels'
 import { isRoom } from '../model/room'
 import { resizeFromCorner } from '../model/transform'
@@ -84,6 +85,37 @@ function NumberField({ label, unit, value, min, lockedBy, onCommit }: NumberFiel
         }}
       />
       <span className="unit">{unit}</span>
+    </label>
+  )
+}
+
+/**
+ * Which grid the selected shapes are on, as a dropdown. Choosing another moves them there;
+ * they keep their height above their grid and leave the selection, being no longer in view.
+ */
+function GridField({ shapes }: { shapes: Shape[] }) {
+  const doc = useLayoutStore((s) => s.doc)
+  return (
+    <label className="field">
+      <span>Grid</span>
+      <select
+        className="wide"
+        value={gridIdOf(shapes[0])}
+        onChange={(e) => {
+          useLayoutStore.getState().moveToGrid(
+            shapes.map((sh) => sh.id),
+            e.target.value,
+          )
+          // Hand the keyboard back to the canvas.
+          e.target.blur()
+        }}
+      >
+        {allGrids(doc).map((grid) => (
+          <option key={grid.id} value={grid.id}>
+            {grid.name} · {formatCm(grid.height)} cm
+          </option>
+        ))}
+      </select>
     </label>
   )
 }
@@ -203,6 +235,8 @@ const HINTS: [string, string][] = [
   ['P', 'Pen: click points, Enter to close'],
   ['A', 'Edit points'],
   ['L', 'Labels for the selection'],
+  ['G', 'Grids: levels to build on'],
+  ['PgUp', 'Grid above. PgDn: grid below'],
   ['Alt', 'Hold to turn off snapping'],
   ['Space', 'Hold and drag to pan'],
   ['Wheel', 'Zoom'],
@@ -225,12 +259,14 @@ export function Inspector() {
           <h2>Shape</h2>
           {/* The key resets the fields' typed text when another shape is picked or it is renamed. */}
           <ShapeFields key={`${shape.id}:${shape.name ?? ''}`} shape={shape} />
+          <GridField shapes={selected} />
           <LabelSection shapes={selected} />
         </>
       ) : selection.length > 1 ? (
         <>
           <h2>Selection</h2>
           <p className="dim">{selection.length} shapes selected</p>
+          <GridField shapes={selected} />
           <LabelSection shapes={selected} />
         </>
       ) : (

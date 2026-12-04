@@ -543,3 +543,42 @@ select:focus-visible {
   border-color: var(--accent);
   outline: none;
 }
+
+/* Grids: the toolbar button, its pop-out, and the Grid dropdown in the side panel. */
+
+.grid-button-wrap {
+  position: relative;
+}
+
+.label-menu.grid-menu {
+  left: 0;
+  position: absolute;
+  right: auto;
+  top: calc(100% + 8px);
+  width: 340px;
+}
+
+.label-new-row.grid-new {
+  align-items: center;
+  grid-template-columns: 1fr 70px auto auto;
+}
+
+.field select {
+  background: var(--chrome-raised);
+  border: 1px solid var(--chrome-border);
+  border-radius: 4px;
+  box-sizing: border-box;
+  height: 26px;
+  min-width: 0;
+  padding: 0 4px;
+  width: 100%;
+}
+
+.field select.wide {
+  grid-column: 2 / 4;
+}
+
+.field select:focus {
+  border-color: var(--accent);
+  outline: none;
+}

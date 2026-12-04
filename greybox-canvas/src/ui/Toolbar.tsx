@@ -1,7 +1,10 @@
+import { formatCm } from '../model/format'
+import { activeGrid } from '../model/grids'
 import { presetById } from '../model/presets'
 import { GRID_SIZES } from '../model/snap'
 import type { Tool } from '../model/types'
 import { useLayoutStore } from '../state/layoutStore'
+import { GridMenu } from './GridMenu'
 
 interface ToolButton {
   tool: Tool
@@ -16,11 +19,13 @@ const TOOLS: ToolButton[] = [
   { tool: 'editPoints', label: 'Edit Points', key: 'A' },
 ]
 
-/** The top bar: the four tools in order, and the grid size. */
+/** The top bar: the four tools in order, the cell size, and the grid being worked on. */
 export function Toolbar({ children }: { children?: React.ReactNode }) {
   const tool = useLayoutStore((s) => s.tool)
   const activePreset = useLayoutStore((s) => s.activePreset)
   const gridSize = useLayoutStore((s) => s.doc.gridSize)
+  const grid = useLayoutStore((s) => activeGrid(s.doc))
+  const gridMenuOpen = useLayoutStore((s) => s.gridMenuOpen)
   const setTool = useLayoutStore((s) => s.setTool)
   const setGridSize = useLayoutStore((s) => s.setGridSize)
   const openShapeMenu = useLayoutStore((s) => s.openShapeMenu)
@@ -57,8 +62,8 @@ export function Toolbar({ children }: { children?: React.ReactNode }) {
           </button>
         ))}
       </div>
-      <label className="grid-select">
-        Grid
+      <label className="grid-select" title="Size of one grid cell, for snapping">
+        Cell
         <select
           value={gridSize}
           onChange={(e) => {
@@ -74,6 +79,23 @@ export function Toolbar({ children }: { children?: React.ReactNode }) {
           ))}
         </select>
       </label>
+      <div className="grid-button-wrap">
+        <button
+          type="button"
+          className={gridMenuOpen ? 'tool active' : 'tool'}
+          aria-haspopup="dialog"
+          aria-expanded={gridMenuOpen}
+          title="Grids (G). Page Up and Page Down switch to the grid above or below."
+          onClick={() => {
+            const store = useLayoutStore.getState()
+            if (gridMenuOpen) store.closeGridMenu()
+            else store.openGridMenu()
+          }}
+        >
+          {grid.name} · {formatCm(grid.height)} cm ▾<kbd>G</kbd>
+        </button>
+        <GridMenu />
+      </div>
       <div className="toolbar-end">{children}</div>
     </header>
   )

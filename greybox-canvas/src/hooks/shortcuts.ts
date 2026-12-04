@@ -77,8 +77,11 @@ export function handleShortcut(e: ShortcutEvent, ctx: ShortcutContext): void {
   }
   // The Labels pop-out is in front of the canvas. Undo and redo above still work, and Escape
   // closes it; nothing else may reach the shapes behind it, least of all Delete.
-  if (store.labelMenuOpen) {
-    if (e.key === 'Escape') store.closeLabelMenu()
+  if (store.labelMenuOpen || store.gridMenuOpen) {
+    if (e.key === 'Escape') {
+      store.closeLabelMenu()
+      store.closeGridMenu()
+    }
     return
   }
   if (ctrl && key === 'd') {
@@ -90,6 +93,13 @@ export function handleShortcut(e: ShortcutEvent, ctx: ShortcutContext): void {
 
   if (TOOL_KEYS[key]) {
     store.setTool(TOOL_KEYS[key])
+    return
+  }
+  if (key === 'g') {
+    // The pop-out focuses its name box as it opens. Without this the same key press would
+    // type a "g" into that box.
+    e.preventDefault()
+    store.openGridMenu()
     return
   }
   if (key === 'l') {
@@ -107,6 +117,14 @@ export function handleShortcut(e: ShortcutEvent, ctx: ShortcutContext): void {
       break
     case 'Escape':
       store.cancelCurrent()
+      break
+    case 'PageUp':
+      e.preventDefault()
+      store.stepActiveGrid(1)
+      break
+    case 'PageDown':
+      e.preventDefault()
+      store.stepActiveGrid(-1)
       break
     case 'ArrowLeft':
       e.preventDefault()
