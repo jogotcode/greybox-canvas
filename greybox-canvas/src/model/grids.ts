@@ -126,6 +126,13 @@ export function gridNameProblem(name: string, grids: GridDef[], ignoreId?: strin
   return taken ? `There is already a grid called ${trimmed}.` : null
 }
 
+/** Says a height is too far from the ground to be sensible, or null. Applies to every grid. */
+export function heightRangeProblem(height: number): string | null {
+  return Math.abs(height) > HEIGHT_LIMIT
+    ? 'A grid height must be between -1,000,000 and 1,000,000 cm.'
+    : null
+}
+
 /**
  * Says what is wrong with a height typed for a plain grid, or null. Pass ignoreId when moving
  * that grid. Only plain grids are compared: a relative grid may sit at any height.
@@ -136,9 +143,8 @@ export function gridHeightProblem(
   ignoreId?: string,
 ): string | null {
   if (!Number.isFinite(height)) return 'A grid height must be a number of cm.'
-  if (Math.abs(height) > HEIGHT_LIMIT) {
-    return 'A grid height must be between -1,000,000 and 1,000,000 cm.'
-  }
+  const range = heightRangeProblem(height)
+  if (range) return range
   const rounded = roundHeight(height)
   if (rounded === 0) return 'Ground is already at 0. Pick another height.'
   const other = grids.find(

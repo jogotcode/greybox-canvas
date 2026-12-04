@@ -41,7 +41,7 @@ const header = { format: 'greybox-layout', version: 1, units: 'cm', gridSize: 10
 
 test('serialize writes header, units and clockwise footprint', () => {
   const json = JSON.parse(serializeLayout(doc))
-  expect(json).toMatchObject({ format: 'greybox-layout', version: 3, units: 'cm', gridSize: 50 })
+  expect(json).toMatchObject({ format: 'greybox-layout', version: 4, units: 'cm', gridSize: 50 })
   expect(json.shapes[0].footprint).toEqual([
     [-400, -10],
     [400, -10],
@@ -247,7 +247,7 @@ const roomDoc: LayoutDocument = {
 
 test('serialize writes version 2 with labels, label links and room settings', () => {
   const json = JSON.parse(serializeLayout(roomDoc))
-  expect(json.version).toBe(3)
+  expect(json.version).toBe(4)
   expect(json.labels).toEqual([tallLabel])
   expect(json.shapes[0].label).toBe('l_t')
   expect(json.shapes[0].room).toEqual({ wallThickness: 25 })
@@ -478,7 +478,7 @@ const gridDoc: LayoutDocument = {
 
 test('serialize writes version 3 with grids, the active grid and shape links', () => {
   const json = JSON.parse(serializeLayout(gridDoc))
-  expect(json.version).toBe(3)
+  expect(json.version).toBe(4)
   expect(json.grids).toEqual([g1])
   expect(json.activeGrid).toBe('g_1')
   expect(json.shapes[0].grid).toBe('g_1')
@@ -537,11 +537,11 @@ test('an unknown active grid becomes Ground', () => {
   expect(odd.ok && !('activeGrid' in odd.doc)).toBe(true)
 })
 
-test('a grid height finer than a tenth is rounded', () => {
+test('a grid height is read as written', () => {
   const r = file3({ grids: [{ ...g1, height: 300.04 }], shapes: [] })
   expect(r.ok).toBe(true)
   if (!r.ok) return
-  expect(r.doc.grids![0].height).toBe(300)
+  expect(r.doc.grids![0].height).toBe(300.04)
 })
 
 test('elevations are not changed on import', () => {
@@ -570,12 +570,14 @@ test('rejects an empty grid name and a name of ground', () => {
   expect(rejected3({ grids: [{ id: 'g_1', height: 300 }], shapes: [] })).toContain('grids[0]')
 })
 
-test('rejects a grid height that is not a number, is 0, or repeats', () => {
+test('rejects a grid height that is not a number', () => {
   expect(rejected3({ grids: [{ ...g1, height: 'high' }], shapes: [] })).toContain('grids[0]')
-  expect(rejected3({ grids: [{ ...g1, height: 0 }], shapes: [] })).toContain('grids[0]')
-  expect(
-    rejected3({ grids: [g1, { id: 'g_2', name: 'Other', height: 300 }], shapes: [] }),
-  ).toContain('grids[1]')
+})
+
+test('repeated and zero heights are accepted', () => {
+  // Both arise honestly: a grid on top of a 300 cm wall shares Level 1's height.
+  expect(file3({ grids: [g1, { id: 'g_2', name: 'Other', height: 300 }], shapes: [] }).ok).toBe(true)
+  expect(file3({ grids: [{ ...g1, height: 0 }], shapes: [] }).ok).toBe(true)
 })
 
 test('rejects grids that is not a list', () => {
@@ -587,4 +589,109 @@ test('rejects a shape whose grid is not in the file', () => {
     'shapes[0].grid',
   )
   expect(rejected3({ shapes: [{ ...boxShape, grid: 5 }] })).toContain('shapes[0].grid')
+})
+
+// --- Version 4: relative grids ---
+
+const header4 = { ...header, version: 4 }
+const crateShape = { ...boxShape, id: 's_crate', height: 100 }
+const topGrid = { id: 'g_t', name: 'Top of Crate', height: 100, on: 's_crate' }
+const file4 = (extra: Record<string, unknown>) => parseLayout(JSON.stringify({ ...header4, ...extra }))
+const rejected4 = (extra: Record<string, unknown>): string => {
+  const r = file4(extra)
+  expect(r.ok).toBe(false)
+  return r.ok ? '' : r.error
+}
+
+test("serialize writes version 4 and a relative grid's link", () => {
+  const r = file4({ grids: [topGrid], shapes: [crateShape] })
+  expect(r.ok).toBe(true)
+  if (!r.ok) return
+  const json = JSON.parse(serializeLayout(r.doc))
+  expect(json.version).toBe(4)
+  expect(json.grids[0]).toEqual(topGrid)
+  expect(Object.keys(json.grids[0])).toEqual(['id', 'name', 'height', 'on'])
+})
+
+test('round trip keeps the link', () => {
+  const first = file4({ grids: [topGrid], shapes: [crateShape] })
+  expect(first.ok).toBe(true)
+  if (!first.ok) return
+  const again = parseLayout(serializeLayout(first.doc))
+  expect(again.ok && again.doc.grids![0].on).toBe('s_crate')
+})
+
+test('a version 3 file still loads', () => {
+  const r = file3({ grids: [g1], shapes: [{ ...boxShape, grid: 'g_1' }] })
+  expect(r.ok).toBe(true)
+  if (!r.ok) return
+  expect('on' in r.doc.grids![0]).toBe(false)
+})
+
+test("a relative grid's height is set to its shape's top", () => {
+  const r = file4({ grids: [{ ...topGrid, height: 250 }], shapes: [crateShape] })
+  expect(r.ok).toBe(true)
+  if (!r.ok) return
+  expect(r.doc.grids![0].height).toBe(100)
+})
+
+test('that repair does not move shapes', () => {
+  const r = file4({
+    grids: [{ ...topGrid, height: 250 }],
+    shapes: [crateShape, { ...boxShape, id: 's_on', grid: 'g_t', elevation: 250 }],
+  })
+  expect(r.ok).toBe(true)
+  if (!r.ok) return
+  expect(r.doc.shapes[1].elevation).toBe(250)
+})
+
+test('rejects an on that names no shape', () => {
+  expect(rejected4({ grids: [topGrid], shapes: [] })).toContain('grids[0].on')
+  expect(rejected4({ grids: [{ ...topGrid, on: 7 }], shapes: [crateShape] })).toContain(
+    'grids[0].on',
+  )
+})
+
+test('rejects two grids on the same shape', () => {
+  expect(
+    rejected4({
+      grids: [topGrid, { ...topGrid, id: 'g_t2', name: 'Other top' }],
+      shapes: [crateShape],
+    }),
+  ).toContain('grids[1].on')
+})
+
+test('rejects a loop', () => {
+  expect(
+    rejected4({ grids: [topGrid], shapes: [{ ...crateShape, grid: 'g_t', elevation: 100 }] }),
+  ).toContain('grids[0]')
+})
+
+test('rejects a loop through two grids', () => {
+  const a = { ...crateShape, id: 's_a', grid: 'g_on_b' }
+  const b = { ...crateShape, id: 's_b', grid: 'g_on_a' }
+  expect(
+    rejected4({
+      grids: [
+        { id: 'g_on_a', name: 'On A', height: 100, on: 's_a' },
+        { id: 'g_on_b', name: 'On B', height: 100, on: 's_b' },
+      ],
+      shapes: [a, b],
+    }),
+  ).toContain('grids[')
+})
+
+test('rejects a grid whose id is ground', () => {
+  expect(rejected4({ grids: [{ ...g1, id: 'ground' }], shapes: [] })).toContain('grids[0].id')
+})
+
+test('reads a shape that says grid "ground" as on Ground', () => {
+  const r = file4({ shapes: [{ ...boxShape, grid: 'ground' }] })
+  expect(r.ok).toBe(true)
+  if (!r.ok) return
+  expect('grid' in r.doc.shapes[0]).toBe(false)
+})
+
+test('rejects a height out of range', () => {
+  expect(rejected4({ grids: [{ ...g1, height: 2e6 }], shapes: [] })).toContain('grids[0].height')
 })

@@ -1,11 +1,11 @@
 import { normalizeClockwise, polygonProblem, recenter, rotatePoint } from './geometry'
-import { gridHeightProblem, gridNameProblem, roundHeight } from './grids'
+import { GROUND_ID, gridIdOf, gridNameProblem, heightRangeProblem, topOf, wouldLoop } from './grids'
 import { labelNameProblem, labelProblem, shapeProblem, syncShapes } from './labels'
 import { DEFAULT_COLOR, DEFAULT_WALL_THICKNESS, docGrids, docLabels } from './types'
 import type { GridDef, LabelDef, LayoutDocument, Shape, Vec2 } from './types'
 
 export const FILE_FORMAT = 'greybox-layout'
-export const FILE_VERSION = 3
+export const FILE_VERSION = 4
 
 const DOCUMENT_KEYS = new Set([
   'format',
@@ -17,7 +17,7 @@ const DOCUMENT_KEYS = new Set([
   'labels',
   'shapes',
 ])
-const GRID_KEYS = new Set(['id', 'name', 'height'])
+const GRID_KEYS = new Set(['id', 'name', 'height', 'on'])
 const LABEL_KEYS = new Set(['id', 'name', 'footprint', 'width', 'depth', 'height'])
 const SHAPE_KEYS = new Set([
   'id',
@@ -55,6 +55,7 @@ export function serializeLayout(doc: LayoutDocument): string {
     id: grid.id,
     name: grid.name,
     height: grid.height,
+    ...(grid.on !== undefined ? { on: grid.on } : {}),
     ...grid.extra,
   }))
   const out = {
@@ -118,16 +119,21 @@ function unknownFields(
 function parseGrid(raw: unknown, where: string, earlier: GridDef[]): GridDef | string {
   if (!isRecord(raw)) return `${where} must be an object`
   if (typeof raw.id !== 'string' || raw.id === '') return `${where}.id must be a non-empty string`
+  if (raw.id === GROUND_ID) return `${where}.id "${GROUND_ID}" is kept for the built-in grid`
   if (earlier.some((g) => g.id === raw.id)) return `${where}.id "${raw.id}" is used more than once`
   if (typeof raw.name !== 'string') return `${where}.name must be text`
   const nameProblem = gridNameProblem(raw.name, earlier)
   if (nameProblem) return `${where}.name: ${nameProblem}`
   if (!isNumber(raw.height)) return `${where}.height must be a number of cm`
-  // Heights are kept to a tenth; round first so two that round together are caught below.
-  const height = roundHeight(raw.height)
-  const heightProblem = gridHeightProblem(height, earlier)
-  if (heightProblem) return `${where}.height: ${heightProblem}`
-  const grid: GridDef = { id: raw.id, name: raw.name.trim(), height }
+  // A height is read as written. The rules for a typed height (to a tenth, not 0, not shared)
+  // are not checked here: a grid on top of a shape breaks all three honestly.
+  const rangeProblem = heightRangeProblem(raw.height)
+  if (rangeProblem) return `${where}.height: ${rangeProblem}`
+  if (raw.on !== undefined && (typeof raw.on !== 'string' || raw.on === '')) {
+    return `${where}.on must be the id of a shape`
+  }
+  const grid: GridDef = { id: raw.id, name: raw.name.trim(), height: raw.height }
+  if (raw.on !== undefined) grid.on = raw.on
   const extra = unknownFields(raw, GRID_KEYS)
   if (extra) grid.extra = extra
   return grid
@@ -229,7 +235,8 @@ function parseShape(raw: unknown, where: string): Shape | string {
   // A room object on anything but a room means nothing and is dropped.
   if (isRoom) shape.room = { wallThickness }
   if (raw.label !== undefined) shape.label = raw.label
-  if (raw.grid !== undefined) shape.grid = raw.grid
+  // A shape on Ground names no grid; one that spells it out means the same.
+  if (raw.grid !== undefined && raw.grid !== GROUND_ID) shape.grid = raw.grid
   const extra = unknownFields(raw, SHAPE_KEYS)
   if (extra) shape.extra = extra
   return shape
@@ -318,9 +325,32 @@ export function parseLayout(text: string): ParseResult {
     if (problem) return { ok: false, error: `shapes[${i}]: ${problem}` }
   }
 
+  // Relative grids: each must be built on a shape of this file, one grid to a shape, and no
+  // shape may stand on its own top.
+  const draft: LayoutDocument = { gridSize: raw.gridSize, shapes: synced.shapes, grids }
+  for (let i = 0; i < grids.length; i++) {
+    const on = grids[i].on
+    if (on === undefined) continue
+    const support = synced.shapes.find((sh) => sh.id === on)
+    if (!support) return { ok: false, error: `grids[${i}].on "${on}" is not a shape in this file` }
+    if (grids.findIndex((g) => g.on === on) !== i) {
+      return { ok: false, error: `grids[${i}].on "${on}" already has a grid on top of it` }
+    }
+    if (wouldLoop(draft, on, gridIdOf(support))) {
+      return { ok: false, error: `grids[${i}]: a shape cannot stand on its own top` }
+    }
+  }
+  // A relative grid's height is the top of its shape, whatever the file says. Shapes are not
+  // moved to match: their elevations are taken as true.
+  const settledGrids = grids.map((grid) => {
+    const support =
+      grid.on === undefined ? undefined : synced.shapes.find((sh) => sh.id === grid.on)
+    return support ? { ...grid, height: topOf(support) } : grid
+  })
+
   const doc: LayoutDocument = { gridSize: raw.gridSize, shapes: synced.shapes }
   if (labels.length > 0) doc.labels = labels
-  if (grids.length > 0) doc.grids = grids
+  if (settledGrids.length > 0) doc.grids = settledGrids
   // An active grid the file does not have falls back to Ground, which is never written down.
   if (typeof raw.activeGrid === 'string' && grids.some((g) => g.id === raw.activeGrid)) {
     doc.activeGrid = raw.activeGrid
