@@ -3,7 +3,7 @@
 A browser sketchpad for blocking out level layouts in Unreal Engine units. You place and draw
 shapes top-down on a grid, and the layout exports as a JSON file whose numbers are plain
 centimeters, ready for an Unreal plugin to turn into greybox geometry. The plugin is a later
-feature. Built so far: the canvas, then labels and rooms.
+feature. Built so far: the canvas, labels and rooms, and grid layers.
 
 ## Run
 
@@ -26,6 +26,8 @@ static build in `dist/`.
 | P | Pen tool: click to place points. Click the first point, press Enter, or double-click to close. |
 | A | Edit Points tool: drag a point, click an edge to add a point, Delete removes the selected point. |
 | L | Opens the Labels pop-out for the selected shapes. |
+| G | Opens the Grids pop-out. |
+| Page Up, Page Down | Switch to the grid above or below. |
 | Right-click empty canvas or a room's floor | Opens the shape menu at the pointer. |
 | Alt (held) | Turns grid snapping off for the current drag or click. Free values still land on 0.1 cm. |
 | Backspace or Ctrl+Z (Pen) | Removes the last point placed. |
@@ -37,8 +39,9 @@ static build in `dist/`.
 | Delete or Backspace | Delete the selection. |
 | Escape | Cancel the current action, or leave the current tool. |
 
-The grid can be 10, 25, 50 or 100 cm, matching Unreal's snap steps. Positions snap to the grid
-and rotation snaps to 15 degree steps. Changing the grid size never moves existing shapes.
+The grid's cells can be 10, 25, 50 or 100 cm, matching Unreal's snap steps; the **Cell**
+dropdown in the toolbar sets it. Positions snap to the cells and rotation snaps to 15 degree
+steps. Changing the cell size never moves existing shapes.
 
 The panel on the right edits the selected shape: name, width, depth, rotation, height,
 elevation and color. Type a number and press Enter. Width and depth grow from the shape's own
@@ -89,6 +92,28 @@ Any change that would leave a room with walls that do not fit, or no taller than
 thickness, is refused with a message. That includes a label edit: if it would break one room,
 nothing changes.
 
+## Grids
+
+A grid is a level to build on, at a height above the ground. **Ground**, at 0, is always there.
+The Grids button in the toolbar shows the grid you are on and opens the pop-out; G opens it too.
+
+- **New grid** opens already filled in, with the next free "Level N" name and a height 300 cm
+  above the highest grid, so Enter alone makes a grid and switches to it. Heights may be
+  negative, for basements. No two grids share a height.
+- Click a grid in the list to switch to it. Page Up and Page Down switch without the pop-out.
+- Whatever you place lands on the grid you are on, at its height.
+- You see the shapes of the grid you are on. The next grid down shows dimmed, for reference:
+  its shapes cannot be clicked, dragged or box-selected. Every other grid is hidden.
+- Shapes are tied to their grid. Change a grid's height with the pencil and everything on it
+  moves by the same amount, as one undo step.
+- The **Elevation** box is still a shape's real height above the ground. Typing it raises that
+  one shape above its grid, like a shelf, without moving it to another grid.
+- The **Grid** dropdown in the panel moves the selected shapes to another grid. They keep their
+  height above their grid.
+- The bin deletes a grid and every shape on it. One undo brings them all back.
+- Labels ignore grids: editing a label changes every shape wearing it, on every grid.
+- Export always contains every shape on every grid, whatever is on screen.
+
 ## Saving
 
 The layout autosaves to the browser on every change, so a refresh loses nothing. **Export**
@@ -101,9 +126,13 @@ new one if you want to keep it.
 ```json
 {
   "format": "greybox-layout",
-  "version": 2,
+  "version": 3,
   "units": "cm",
   "gridSize": 100,
+  "grids": [
+    { "id": "g_4k2m9x0p7qzt", "name": "Level 1", "height": 300 }
+  ],
+  "activeGrid": "g_4k2m9x0p7qzt",
   "labels": [
     { "id": "l_8k2m4x0p9qzt", "name": "tall wall", "height": 500 },
     { "id": "l_p0q7r3s1u5vw", "name": "pillar", "footprint": [[-50, -50], [50, -50], [50, 50], [-50, 50]], "height": 400 }
@@ -154,7 +183,13 @@ new one if you want to keep it.
   `height`. A shape's `label` is the id of the label it wears.
 - Shapes always hold their real, final `footprint` and `height`. A reader that ignores `labels`
   and `label` still builds the correct level.
-- Version 1 files, from before labels and rooms, still load.
+- `grids` lists the grids other than Ground, each with a `height` above the ground, and is left
+  out when there are none. A shape's `grid` is the id of the grid it is on, left out for a shape
+  on Ground. `activeGrid` is the grid the editor was last on, left out for Ground.
+- `elevation` is always the real height of the shape's bottom above the ground, whatever grid
+  the shape is on. A reader that ignores `grids`, `grid` and `activeGrid` still builds the
+  correct level.
+- Version 1 and 2 files, from before grids, still load, with every shape on Ground.
 - Fields the editor does not recognise are kept when a file is imported and exported again.
 - On import, a shape that disagrees with the label it wears is brought into line with the label.
   A label with no name, a repeated name or id, a measurement under 1 cm, a shape whose `label` is
@@ -187,7 +222,10 @@ would break it, so no tool can.
 - The Pen places points by clicking. There is no dragged freehand stroke.
 - There is one layout per browser. A library of saved layouts is not built yet.
 - Labels belong to the layout they were made in. They do not carry over to a new layout.
+- Only one grid below the one you are on is shown. There is no side or 3D view.
+- A grid cannot yet be made from the top of an object, and shapes have no origin of their own
+  to measure from. Those are the next two phases of grid layers.
 - A room's floor and ceiling cannot be edited on their own yet, and shapes cannot have holes cut
-  in them. Those are the next two features.
+  in them. Those come after grid layers.
 - New shapes are always plain blocks. A label is given after placing.
 - No doorways, 3D preview or Unreal plugin yet. Those are later features.
