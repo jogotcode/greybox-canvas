@@ -1,5 +1,6 @@
 import { beforeEach, expect, test } from 'vitest'
 import { toWorld } from '../model/geometry'
+import { activeGrid, gridIdOf, gridOn } from '../model/grids'
 import { makeShape, useLayoutStore } from './layoutStore'
 
 const sq = () =>
@@ -841,4 +842,281 @@ test('grid menu flag', () => {
   s().openGridMenu()
   s().newDocument()
   expect(s().gridMenuOpen).toBe(false)
+})
+
+// --- Relative grids ---
+
+const crate = () =>
+  makeShape({ position: [0, 0], footprint: rectFp(100, 100), height: 100, name: 'Crate' })
+const block = (height: number) =>
+  makeShape({ position: [0, 0], footprint: rectFp(100, 100), height })
+const grids = () => s().doc.grids ?? []
+const gridNamed = (id: string) => grids().find((g) => g.id === id)!
+
+test("buildOnTop makes a grid at the shape's top and switches to it", () => {
+  const id = s().addShape(crate())
+  const steps = s().past.length
+  const top = s().buildOnTop(id)!
+  expect(gridNamed(top)).toEqual({ id: top, name: 'Top of Crate', height: 100, on: id })
+  expect(active()).toBe(top)
+  expect(s().selection).toEqual([])
+  expect(s().past.length).toBe(steps + 1)
+  s().setActiveGrid('ground')
+  const plain = s().addShape(sq())
+  expect(gridNamed(s().buildOnTop(plain)!).name).toBe('Top of shape')
+})
+
+test('buildOnTop a second time only switches', () => {
+  const id = s().addShape(crate())
+  const top = s().buildOnTop(id)
+  s().setActiveGrid('ground')
+  const steps = s().past.length
+  expect(s().buildOnTop(id)).toBe(top)
+  expect(grids()).toHaveLength(1)
+  expect(s().past.length).toBe(steps)
+  expect(active()).toBe(top)
+})
+
+test('buildOnTop is refused for a shape that is not on the active grid', () => {
+  const id = s().addShape(crate())
+  s().addGrid(LEVEL1)
+  const before = s().doc
+  expect(s().buildOnTop(id)).toBeNull()
+  expect(s().doc).toBe(before)
+})
+
+test('a shape placed on a relative grid sits on the top', () => {
+  const id = s().addShape(crate())
+  const top = s().buildOnTop(id)!
+  const onTop = s().addShape(sq())
+  expect(shapeById(onTop).elevation).toBe(100)
+  expect(shapeById(onTop).grid).toBe(top)
+})
+
+/** A crate on Ground with a grid on top and one shape on that grid. Ends on Ground. */
+const stack = () => {
+  const support = s().addShape(crate())
+  const top = s().buildOnTop(support)!
+  const onTop = s().addShape(sq())
+  s().setActiveGrid('ground')
+  return { support, top, onTop }
+}
+
+test('growing the shape lifts its grid and what is on it', () => {
+  const { support, top, onTop } = stack()
+  expect(s().updateShapes({ [support]: { height: 250 } })).toBe(true)
+  expect(gridNamed(top).height).toBe(250)
+  expect(shapeById(onTop).elevation).toBe(250)
+  s().undo()
+  expect(gridNamed(top).height).toBe(100)
+  expect(shapeById(onTop).elevation).toBe(100)
+})
+
+test('raising the shape lifts them too', () => {
+  const { support, top, onTop } = stack()
+  s().updateShapes({ [support]: { elevation: 40 } })
+  expect(gridNamed(top).height).toBe(140)
+  expect(shapeById(onTop).elevation).toBe(140)
+})
+
+test('a chain follows', () => {
+  const a = s().addShape(crate())
+  const topA = s().buildOnTop(a)!
+  const b = s().addShape(block(50))
+  const topB = s().buildOnTop(b)!
+  const c = s().addShape(sq())
+  expect(shapeById(c).elevation).toBe(150)
+  s().setActiveGrid('ground')
+  s().updateShapes({ [a]: { height: 300 } })
+  expect(gridNamed(topA).height).toBe(300)
+  expect(shapeById(b).elevation).toBe(300)
+  expect(gridNamed(topB).height).toBe(350)
+  expect(shapeById(c).elevation).toBe(350)
+  s().undo()
+  expect(gridNamed(topA).height).toBe(100)
+  expect(shapeById(b).elevation).toBe(100)
+  expect(gridNamed(topB).height).toBe(150)
+  expect(shapeById(c).elevation).toBe(150)
+})
+
+test('a label that changes the height carries the grid', () => {
+  const id = s().addShape(crate())
+  const labelId = s().addLabel({ name: 'h', height: 100 }, [id])!
+  const top = s().buildOnTop(id)!
+  const onTop = s().addShape(sq())
+  s().setActiveGrid('ground')
+  expect(s().updateLabel(labelId, { height: 180 })).toBe(true)
+  expect(gridNamed(top).height).toBe(180)
+  expect(shapeById(onTop).elevation).toBe(180)
+})
+
+test('a plain grid moved under the shape carries its top grid', () => {
+  const level = s().addGrid(LEVEL1)!
+  const id = s().addShape(crate())
+  const top = s().buildOnTop(id)!
+  expect(gridNamed(top).height).toBe(400)
+  const onTop = s().addShape(sq())
+  expect(s().updateGrid(level, { height: 500 })).toBe(true)
+  expect(shapeById(id).elevation).toBe(500)
+  expect(gridNamed(top).height).toBe(600)
+  expect(shapeById(onTop).elevation).toBe(600)
+})
+
+test('moving the shape sideways changes nothing above it', () => {
+  const { support, top, onTop } = stack()
+  const before = shapeById(onTop)
+  s().updateShapes({ [support]: { position: [900, 900], rotation: 45 } })
+  expect(shapeById(onTop)).toBe(before)
+  expect(gridNamed(top).height).toBe(100)
+})
+
+test('a refused change moves nothing', () => {
+  const id = s().addShape(box(100, 100))
+  const labelId = s().addLabel({ name: 'h', height: 300 }, [id])!
+  s().setRoom([id], true)
+  s().buildOnTop(id)
+  s().addShape(sq())
+  s().setActiveGrid('ground')
+  const before = s().doc
+  expect(s().updateLabel(labelId, { height: 30 })).toBe(false)
+  expect(s().doc).toBe(before)
+})
+
+test("a relative grid's height cannot be typed", () => {
+  const { top } = stack()
+  expect(s().updateGrid(top, { height: 500 })).toBe(false)
+  expect(s().message).toBe('Top of Crate follows the top of its shape. Its height cannot be typed.')
+  expect(gridNamed(top).height).toBe(100)
+  expect(s().updateGrid(top, { name: 'Deck' })).toBe(true)
+  expect(gridNamed(top).name).toBe('Deck')
+})
+
+test('deleting the shape leaves its grid and what is on it', () => {
+  const { support, top, onTop } = stack()
+  s().select([support])
+  s().deleteShapes([support])
+  expect('on' in gridNamed(top)).toBe(false)
+  expect(gridNamed(top).height).toBe(100)
+  expect(shapeById(onTop).elevation).toBe(100)
+  expect(s().message).toBe('Top of Crate is now an ordinary grid.')
+  s().undo()
+  expect(gridNamed(top).on).toBe(support)
+})
+
+test('deleting the plain grid under the shape does the same', () => {
+  const level = s().addGrid(LEVEL1)!
+  const id = s().addShape(crate())
+  const top = s().buildOnTop(id)!
+  const onTop = s().addShape(sq())
+  s().deleteGrid(level)
+  expect(shapeById(id)).toBeUndefined()
+  expect('on' in gridNamed(top)).toBe(false)
+  expect(shapeById(onTop)).toBeDefined()
+  expect(s().message).toBe(
+    'Deleted grid Level 1 and 1 shape. Top of Crate is now an ordinary grid.',
+  )
+})
+
+test('deleting a relative grid leaves the shape and lands on its base', () => {
+  const id = s().addShape(crate())
+  const top = s().buildOnTop(id)!
+  s().addShape(sq())
+  s().deleteGrid(top)
+  expect(shapeById(id)).toBeDefined()
+  expect(s().doc.shapes).toHaveLength(1)
+  expect(active()).toBe('ground')
+})
+
+test("undoing Build on top lands on the shape's grid", () => {
+  const other = s().addShape(block(350))
+  s().buildOnTop(other)
+  const level = s().addGrid(LEVEL1)!
+  const id = s().addShape(crate())
+  s().buildOnTop(id)
+  s().undo()
+  expect(active()).toBe(level)
+})
+
+test('a shape cannot be moved onto its own top', () => {
+  const { support, top } = stack()
+  s().select([support])
+  const before = s().doc
+  expect(s().moveToGrid([support], top)).toBe(false)
+  expect(s().message).toBe('A shape cannot stand on its own top.')
+  expect(s().doc).toBe(before)
+})
+
+test('a loop through a chain is refused', () => {
+  const a = s().addShape(crate())
+  s().buildOnTop(a)
+  const b = s().addShape(block(50))
+  const topB = s().buildOnTop(b)!
+  s().setActiveGrid('ground')
+  expect(s().moveToGrid([a], topB)).toBe(false)
+  expect('grid' in shapeById(a)).toBe(false)
+})
+
+test('Page Down from a relative grid goes to its base, Page Up to the plain grid above', () => {
+  const level = s().addGrid(LEVEL1)!
+  s().setActiveGrid('ground')
+  const id = s().addShape(crate())
+  const top = s().buildOnTop(id)!
+  s().stepActiveGrid(-1)
+  expect(active()).toBe('ground')
+  s().setActiveGrid(top)
+  s().stepActiveGrid(1)
+  expect(active()).toBe(level)
+})
+
+test('Page keys from a plain grid skip relative grids', () => {
+  const level = s().addGrid(LEVEL1)!
+  s().setActiveGrid('ground')
+  s().buildOnTop(s().addShape(crate()))
+  s().setActiveGrid('ground')
+  s().stepActiveGrid(1)
+  expect(active()).toBe(level)
+})
+
+test('duplicating the shape does not copy its grid', () => {
+  const { support } = stack()
+  s().select([support])
+  const [copy] = s().duplicateShapes([support])
+  expect(grids()).toHaveLength(1)
+  expect(gridOn(s().doc, copy)).toBeUndefined()
+})
+
+test('actions on shape ids ignore shapes that are not on the active grid', () => {
+  const ground = s().addShape(sq())
+  const labelId = s().addLabel({ name: 't', height: 500 })!
+  const level = s().addGrid(LEVEL1)!
+  const before = s().doc
+  s().deleteShapes([ground])
+  expect(s().duplicateShapes([ground])).toEqual([])
+  s().setRoom([ground], true)
+  s().assignLabel([ground], labelId)
+  s().moveToGrid([ground], level)
+  expect(s().doc).toBe(before)
+})
+
+test('a grid change updates the layout and the selection together', () => {
+  const a = s().addShape(crate())
+  const b = s().addShape(sq())
+  let strays = 0
+  const stop = useLayoutStore.subscribe((state) => {
+    const on = activeGrid(state.doc).id
+    const where = new Map(state.doc.shapes.map((sh) => [sh.id, gridIdOf(sh)]))
+    if (state.selection.some((id) => where.get(id) !== on)) strays++
+  })
+  s().select([a, b])
+  const level = s().addGrid(LEVEL1)!
+  s().setActiveGrid('ground')
+  s().select([a, b])
+  s().moveToGrid([b], level)
+  s().select([a])
+  s().buildOnTop(a)
+  s().setActiveGrid(level)
+  s().select([b])
+  s().deleteGrid(level)
+  stop()
+  expect(strays).toBe(0)
 })

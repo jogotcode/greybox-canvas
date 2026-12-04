@@ -4,16 +4,22 @@ import {
   GROUND_ID,
   activeGrid,
   gridById,
+  gridOn,
   gridHeightProblem,
   gridIdOf,
   gridNameProblem,
+  isRelative,
   moveShapesToGrid,
   resolveActive,
   roundHeight,
+  settleTopGrids,
   stepTarget,
+  topGridName,
+  topOf,
   withActiveGrid,
   withGridHeight,
   withoutGrid,
+  wouldLoop,
 } from '../model/grids'
 import { newGridId, newLabelId, newShapeId } from '../model/ids'
 import {
@@ -133,8 +139,17 @@ export interface LayoutState {
   updateGrid(id: string, changes: { name?: string; height?: number }): boolean
   /** Deletes a grid and every shape on it, as one undo step. Ground cannot be deleted. */
   deleteGrid(id: string): void
-  /** Puts shapes on another grid, keeping each one's height above its grid. */
+  /**
+   * Puts shapes on another grid, keeping each one's height above its grid. Refused if any of
+   * them would end up standing on its own top.
+   */
   moveToGrid(shapeIds: string[], gridId: string): boolean
+  /**
+   * Switches to the grid on top of a shape, making it first if the shape has none. That grid
+   * follows the shape's top from then on. Returns its id, or null if the shape is not on the
+   * active grid.
+   */
+  buildOnTop(shapeId: string): string | null
   /**
    * Makes a label and gives it to the shapes named. Returns its id, or null (with a message)
    * if the name or contents are not allowed or a shape could not take it. One undo step.
@@ -212,16 +227,49 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
   }
 
   /**
+   * Makes every relative grid in a candidate layout agree with its shape, and words the note
+   * for any grid that lost its shape and became an ordinary one.
+   */
+  const settle = (candidate: LayoutDocument): { doc: LayoutDocument; note: string | null } => {
+    const { doc, detached } = settleTopGrids(candidate)
+    if (detached.length === 0) return { doc, note: null }
+    return {
+      doc,
+      note:
+        detached.length === 1
+          ? `${detached[0].name} is now an ordinary grid.`
+          : `${detached.length} grids are now ordinary grids.`,
+    }
+  }
+
+  /**
    * Makes a candidate layout the current one as a single undo step, provided every touched
    * shape is sound in it. Otherwise shows why and changes nothing.
+   *
+   * The candidate is settled first, so relative grids always agree with their shapes. The
+   * layout, the undo history and the selection change in one update: whatever is no longer on
+   * the active grid leaves the selection at the same moment.
    */
-  const commit = (next: LayoutDocument, touched: string[]): boolean => {
-    const { doc } = get()
-    if (sameValue(next, doc)) return true
-    const problem = problemIn(next, touched)
+  const commit = (next: LayoutDocument, touched: string[], message?: string): boolean => {
+    const { doc, past, selection, selectedVertex, labelMenuOpen } = get()
+    const settled = settle(next)
+    if (sameValue(settled.doc, doc)) return true
+    const problem = problemIn(settled.doc, touched)
     if (problem) return refuse(problem)
-    record()
-    set({ doc: next })
+    const kept = onActive(settled.doc, selection)
+    const sameSelection = kept.length === selection.length
+    set({
+      doc: settled.doc,
+      past: [...past, doc].slice(-HISTORY_LIMIT),
+      future: [],
+      selection: kept,
+      selectedVertex: sameSelection ? selectedVertex : null,
+      labelMenuOpen: kept.length > 0 && labelMenuOpen,
+      // A Pen outline belongs to the grid it was started on.
+      ...(activeGrid(settled.doc).id !== activeGrid(doc).id ? { penPoints: [] } : {}),
+    })
+    const text = [message, settled.note].filter(Boolean).join(' ')
+    if (text) get().showMessage(text)
     return true
   }
 
@@ -236,11 +284,6 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     return rest
   }
 
-  const existing = (doc: LayoutDocument, ids: string[]) => {
-    const present = new Set(doc.shapes.map((sh) => sh.id))
-    return ids.filter((id) => present.has(id))
-  }
-
   /** The ids that name shapes on the layout's active grid: the only ones that may be selected. */
   const onActive = (doc: LayoutDocument, ids: string[]) => {
     if (ids.length === 0) return ids
@@ -252,21 +295,6 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
   /** Carries the active grid into a layout taken from history, where it is not recorded. */
   const carryActive = (target: LayoutDocument, from: LayoutDocument): LayoutDocument => {
     return withActiveGrid(target, resolveActive(target, activeGrid(from)))
-  }
-
-  /**
-   * Call after the layout's grids or the active grid changed. Drops from the selection whatever
-   * is no longer on the active grid, and abandons a Pen outline if the active grid moved on.
-   */
-  const settleAfterGridChange = (activeBefore: string) => {
-    const { doc, selection } = get()
-    const kept = onActive(doc, selection)
-    set({
-      selection: kept,
-      selectedVertex: null,
-      labelMenuOpen: kept.length > 0 && get().labelMenuOpen,
-      ...(activeGrid(doc).id !== activeBefore ? { penPoints: [] } : {}),
-    })
   }
 
   return {
@@ -370,7 +398,19 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         if (!changes) return true
         record()
       }
-      applyPatches(patches)
+      // A drag in progress changes neither a height nor an elevation, so it is applied as it is.
+      if (opts?.transient) {
+        applyPatches(patches)
+        return true
+      }
+      // A typed height or elevation moves the shape's top, and its relative grid with it, in
+      // the same update.
+      const current = get().doc
+      const next = {
+        ...current,
+        shapes: current.shapes.map((sh) => (patches[sh.id] ? { ...sh, ...patches[sh.id] } : sh)),
+      }
+      set({ doc: settleTopGrids(next).doc })
       return true
     },
 
@@ -393,21 +433,27 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     },
 
     deleteShapes: (ids) => {
-      const { doc } = get()
-      const doomed = new Set(existing(doc, ids))
+      const { doc, past, selection } = get()
+      // Only what is on the active grid can be deleted this way, whatever ids are passed.
+      const doomed = new Set(onActive(doc, ids))
       if (doomed.size === 0) return
-      record()
+      // A relative grid built on a deleted shape stays, with what is on it, as an ordinary grid.
+      const settled = settle({ ...doc, shapes: doc.shapes.filter((sh) => !doomed.has(sh.id)) })
       set({
-        doc: { ...doc, shapes: doc.shapes.filter((sh) => !doomed.has(sh.id)) },
-        selection: get().selection.filter((id) => !doomed.has(id)),
+        doc: settled.doc,
+        past: [...past, doc].slice(-HISTORY_LIMIT),
+        future: [],
+        selection: selection.filter((id) => !doomed.has(id)),
         selectedVertex: null,
         labelMenuOpen: false,
       })
+      if (settled.note) get().showMessage(settled.note)
     },
 
     duplicateShapes: (ids) => {
       const { doc } = get()
-      const sources = doc.shapes.filter((sh) => ids.includes(sh.id))
+      const wanted = new Set(onActive(doc, ids))
+      const sources = doc.shapes.filter((sh) => wanted.has(sh.id))
       if (sources.length === 0) return []
       record()
       const copies: Shape[] = sources.map((sh) => ({
@@ -505,11 +551,17 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     closeGridMenu: () => set({ gridMenuOpen: false }),
 
     setActiveGrid: (id) => {
-      const { doc, gestureActive } = get()
-      const before = activeGrid(doc).id
-      if (gestureActive || id === before || !gridById(doc, id)) return
-      set({ doc: withActiveGrid(doc, id) })
-      settleAfterGridChange(before)
+      const { doc, gestureActive, selection } = get()
+      if (gestureActive || id === activeGrid(doc).id || !gridById(doc, id)) return
+      const next = withActiveGrid(doc, id)
+      // One update: nothing selected on the grid being left is ever seen with the new one.
+      set({
+        doc: next,
+        selection: onActive(next, selection),
+        selectedVertex: null,
+        penPoints: [],
+        labelMenuOpen: false,
+      })
     },
 
     stepActiveGrid: (direction) => {
@@ -530,10 +582,9 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         name: grid.name.trim(),
         height: roundHeight(grid.height),
       }
-      const before = activeGrid(doc).id
-      if (!commit(withActiveGrid({ ...doc, grids: [...grids, def] }, def.id), [])) return null
-      settleAfterGridChange(before)
-      return def.id
+      return commit(withActiveGrid({ ...doc, grids: [...grids, def] }, def.id), [])
+        ? def.id
+        : null
     },
 
     updateGrid: (id, changes) => {
@@ -541,27 +592,35 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       const grids = docGrids(doc)
       const grid = grids.find((g) => g.id === id)
       if (!grid) return false
+      if (changes.height !== undefined && isRelative(grid)) {
+        return refuse(`${grid.name} follows the top of its shape. Its height cannot be typed.`)
+      }
       const name = changes.name !== undefined ? changes.name.trim() : grid.name
-      const height = changes.height !== undefined ? changes.height : grid.height
-      const problem = gridNameProblem(name, grids, id) ?? gridHeightProblem(height, grids, id)
+      // A height is checked only when one was typed: a grid that came from a shape's top may
+      // sit at a height no typed grid could, and renaming it must still work.
+      const problem =
+        gridNameProblem(name, grids, id) ??
+        (changes.height !== undefined ? gridHeightProblem(changes.height, grids, id) : null)
       if (problem) return refuse(problem)
       const renamed = {
         ...doc,
         grids: grids.map((g) => (g.id === id ? { ...g, name } : g)),
       }
-      return commit(withGridHeight(renamed, id, height), [])
+      return commit(
+        changes.height !== undefined ? withGridHeight(renamed, id, changes.height) : renamed,
+        [],
+      )
     },
 
     deleteGrid: (id) => {
       const { doc } = get()
       const grid = docGrids(doc).find((g) => g.id === id)
       if (!grid) return
-      const before = activeGrid(doc).id
       const { doc: next, removed } = withoutGrid(doc, id)
-      if (!commit(next, [])) return
-      settleAfterGridChange(before)
       const shapes = removed === 1 ? '1 shape' : `${removed} shapes`
-      get().showMessage(
+      commit(
+        next,
+        [],
         removed === 0 ? `Deleted grid ${grid.name}.` : `Deleted grid ${grid.name} and ${shapes}.`,
       )
     },
@@ -569,10 +628,32 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     moveToGrid: (shapeIds, gridId) => {
       const { doc } = get()
       if (!gridById(doc, gridId)) return false
-      const before = activeGrid(doc).id
-      if (!commit(moveShapesToGrid(doc, existing(doc, shapeIds), gridId), [])) return false
-      settleAfterGridChange(before)
-      return true
+      const ids = onActive(doc, shapeIds)
+      if (ids.some((id) => wouldLoop(doc, id, gridId))) {
+        return refuse('A shape cannot stand on its own top.')
+      }
+      return commit(moveShapesToGrid(doc, ids, gridId), [])
+    },
+
+    buildOnTop: (shapeId) => {
+      const { doc, gestureActive } = get()
+      const shape = doc.shapes.find((sh) => sh.id === shapeId)
+      if (gestureActive || !shape || gridIdOf(shape) !== activeGrid(doc).id) return null
+      const already = gridOn(doc, shapeId)
+      if (already) {
+        get().setActiveGrid(already.id)
+        return already.id
+      }
+      const grids = docGrids(doc)
+      const def: GridDef = {
+        id: newGridId(),
+        name: topGridName(shape, grids),
+        height: topOf(shape),
+        on: shapeId,
+      }
+      return commit(withActiveGrid({ ...doc, grids: [...grids, def] }, def.id), [])
+        ? def.id
+        : null
     },
 
     addLabel: (label, assignTo) => {
@@ -585,7 +666,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         refuse(problem)
         return null
       }
-      const ids = existing(doc, assignTo ?? [])
+      const ids = onActive(doc, assignTo ?? [])
       const next = {
         ...withLabels(doc, [...labels, def]),
         shapes: doc.shapes.map((sh) => (ids.includes(sh.id) ? applyLabel(sh, def) : sh)),
@@ -651,7 +732,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
 
     assignLabel: (shapeIds, labelId) => {
       const { doc } = get()
-      const ids = existing(doc, shapeIds)
+      const ids = onActive(doc, shapeIds)
       const label = labelId === null ? null : docLabels(doc).find((l) => l.id === labelId)
       if (label === undefined) return false
       const next = {
@@ -666,7 +747,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
 
     setRoom: (shapeIds, on) => {
       const { doc } = get()
-      const ids = existing(doc, shapeIds)
+      const ids = onActive(doc, shapeIds)
       const next = {
         ...doc,
         shapes: doc.shapes.map((sh): Shape => {
