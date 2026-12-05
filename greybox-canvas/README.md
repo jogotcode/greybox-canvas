@@ -29,6 +29,8 @@ static build in `dist/`.
 | G | Opens the Grids pop-out. |
 | Page Up, Page Down | Switch to the grid above or below. |
 | T | Build on top of the one selected shape. |
+| 3 | Opens and closes the 3D view. |
+| F | With the pointer over the 3D view, puts the whole level back in view. |
 | Right-click empty canvas or a room's floor | Opens the shape menu at the pointer. |
 | Alt (held) | Turns grid snapping off for the current drag or click. Free values still land on 0.1 cm. |
 | Backspace or Ctrl+Z (Pen) | Removes the last point placed. |
@@ -142,6 +144,36 @@ the shape, named after it ("Top of Crate"), and switches to it, so the next shap
 - Page Up and Page Down still step through the grids you typed. From a top grid, Page Down
   goes to the grid its shape is on, and Page Up to the typed grid at or above it.
 
+## 3D view
+
+The **3D** button in the toolbar, or the 3 key, shows the level in 3D. It only looks: nothing
+can be selected or moved in it yet.
+
+- It opens **docked**, beside the 2D canvas, with a divider you can drag. In a narrow window it
+  sits below the canvas instead.
+- **Pop out** moves it into its own browser window, which you can drag to a second screen.
+  **Dock** in that window brings it back, and closing the window closes the view. Your browser
+  must allow pop-ups for the page. After a reload a popped-out view comes back docked.
+- It shows **every shape on every grid** at its real height, whichever grid you are on. The grid
+  you are on shows as a faint plane.
+- A **room** is drawn as real walls and a floor. **Ceilings** are off to begin with so you can
+  see inside; the Ceilings box turns them on.
+- Every face carries a **grid material** in the shape's own color: a line every 100 cm and a
+  fainter one every 50 cm. The lines are laid out in the world, as Unreal's world-aligned grid
+  materials are, so they run straight on across shapes that touch. On a shape turned at an
+  angle they cross its faces at a slant.
+- **Camera:** drag to orbit, right-drag or middle-drag to pan, wheel to zoom toward the pointer.
+  **Frame all**, or F with the pointer over the view, puts the whole level back in view. The
+  ground is drawn as lines only and the camera can go below it, so a basement is never hidden.
+- It follows the layout live. Moving a shape, or dragging one of its points, shows while the
+  mouse is still down. A resize or rotate with the handles shows when the handle is released.
+  Shapes selected in the 2D editor are outlined.
+- Whether it was open, the divider's position and the Ceilings box are remembered in the
+  browser, not in the layout file.
+
+The 3D view uses [three.js](https://threejs.org/). It is loaded the first time the view is
+opened, so the 2D editor starts as fast as it did without it.
+
 ## Saving
 
 The layout autosaves to the browser on every change, so a refresh loses nothing. **Export**
@@ -241,6 +273,9 @@ new one if you want to keep it.
 - `src/state/` holds the zustand store (the layout, selection, undo history) and browser autosave.
 - `src/canvas/` holds the Konva stage and one component per tool.
 - `src/ui/` holds the toolbar, shape menu, inspector, Labels pop-out, file menu and status bar.
+- `src/view3d/` holds everything that uses three.js: the geometry of a solid part, the grid
+  material, and the level view. Nothing outside it imports it except through a lazy import.
+  `src/model/solids.ts` turns a layout into the solid parts it draws, with no three.js in it.
 
 One rule holds for every shape in a layout: it agrees with the label it wears, and if it is a
 room its walls fit (`shapeProblem` in `src/model/labels.ts`). The store refuses any change that
@@ -265,4 +300,6 @@ would break it, so no tool can.
 - A room's floor and ceiling cannot be edited on their own yet, and shapes cannot have holes cut
   in them. Those come after grid layers.
 - New shapes are always plain blocks. A label is given after placing.
-- No doorways, 3D preview or Unreal plugin yet. Those are later features.
+- Nothing can be selected or moved in the 3D view yet. That is its next step.
+- The 3D view shows a resize or a rotate made with the handles only when the handle is released.
+- No doorways or Unreal plugin yet. Those are later features.
