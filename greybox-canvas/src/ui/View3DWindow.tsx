@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { handlePopOutShortcut } from '../hooks/shortcuts'
+import { handlePopOutShortcut, handleSpaceKey } from '../hooks/shortcuts'
 import { useLayoutStore } from '../state/layoutStore'
 import { View3DBoundary } from './View3DBoundary'
 
@@ -56,9 +56,18 @@ export function View3DWindow() {
     const onMouseUp = (event: MouseEvent) => {
       pointerDown = event.buttons !== 0
     }
-    const onKey = (event: KeyboardEvent) => handlePopOutShortcut(event, { pointerDown })
+    const onKey = (event: KeyboardEvent) => {
+      handleSpaceKey(event)
+      handlePopOutShortcut(event, { pointerDown })
+    }
     const onKeyUp = (event: KeyboardEvent) => {
+      handleSpaceKey(event)
       if (event.key === 'Alt') event.preventDefault()
+    }
+    // A key or button let go while this window is not the one in front is never heard here.
+    const onBlur = () => {
+      pointerDown = false
+      store().setSpaceHeld(false)
     }
     // The main window going away takes the other with it. That is not the user closing the 3D
     // view, so it must not be remembered as closed: after a reload the view comes back docked.
@@ -69,6 +78,7 @@ export function View3DWindow() {
     popup.addEventListener('pagehide', onWindowGone)
     popup.addEventListener('keydown', onKey)
     popup.addEventListener('keyup', onKeyUp)
+    popup.addEventListener('blur', onBlur)
     popup.addEventListener('mousedown', onMouseDown, true)
     popup.addEventListener('mouseup', onMouseUp, true)
     window.addEventListener('pagehide', closeWithMain)
@@ -87,6 +97,8 @@ export function View3DWindow() {
       popup.removeEventListener('pagehide', onWindowGone)
       popup.removeEventListener('keydown', onKey)
       popup.removeEventListener('keyup', onKeyUp)
+      popup.removeEventListener('blur', onBlur)
+      store().setSpaceHeld(false)
       popup.removeEventListener('mousedown', onMouseDown, true)
       popup.removeEventListener('mouseup', onMouseUp, true)
       setHost(null)

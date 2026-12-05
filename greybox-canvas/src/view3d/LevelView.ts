@@ -80,6 +80,20 @@ export class LevelView {
   })
   private readonly hoverOutline = new THREE.Group()
   private readonly arrow = new THREE.Group()
+  /** A tool's mark: one flat closed line, drawn over everything. Never a solid. */
+  private readonly mark: THREE.LineLoop
+  private readonly markHint = new THREE.LineBasicMaterial({
+    color: '#eef3fa',
+    transparent: true,
+    opacity: 0.6,
+    depthTest: false,
+  })
+  private readonly markDrawing = new THREE.LineBasicMaterial({
+    color: ACCENT,
+    transparent: true,
+    depthTest: false,
+  })
+  private markKey = ''
   private readonly arrowProxy: THREE.Mesh
   private readonly raycaster = new THREE.Raycaster()
   private selected = new Set<string>()
@@ -138,7 +152,13 @@ export class LevelView {
     head.renderOrder = 10
     this.arrow.add(shaft, head, this.arrowProxy)
     this.arrow.visible = false
-    this.scene.add(this.hoverOutline, this.arrow)
+    // The tool mark shows where a shape will land, so it is drawn over the shapes in front
+    // of it, under the arrow. It is not among the meshes a ray can pick.
+    this.mark = new THREE.LineLoop(new THREE.BufferGeometry(), this.markHint)
+    this.mark.visible = false
+    this.mark.renderOrder = 9
+    this.mark.frustumCulled = false
+    this.scene.add(this.hoverOutline, this.mark, this.arrow)
 
     this.cache = new MeshCache<Built>(
       (shape) => this.build(shape),
@@ -260,7 +280,21 @@ export class LevelView {
   }
 
   /** Shows a tool's mark on its plane, or with null takes it away. */
-  setOutline(_mark: ToolMark | null): void {}
+  setOutline(mark: ToolMark | null): void {
+    if (this.disposed) return
+    const key = mark ? JSON.stringify(mark) : ''
+    if (key === this.markKey) return
+    this.markKey = key
+    this.mark.visible = mark !== null
+    if (mark) {
+      this.mark.geometry.dispose()
+      this.mark.geometry = new THREE.BufferGeometry().setFromPoints(
+        mark.points.map(([x, y]) => new THREE.Vector3(x, mark.height, y)),
+      )
+      this.mark.material = mark.drawing ? this.markDrawing : this.markHint
+    }
+    this.requestRender()
+  }
 
   /** Lets the camera respond to the mouse, or not, for the length of a drag that moves a shape. */
   setCameraEnabled(enabled: boolean): void {
@@ -292,6 +326,9 @@ export class LevelView {
     ;(this.arrowProxy.material as THREE.Material).dispose()
     ;((this.arrow.children[0] as THREE.Mesh).material as THREE.Material).dispose()
     this.hoverMaterial.dispose()
+    this.mark.geometry.dispose()
+    this.markHint.dispose()
+    this.markDrawing.dispose()
     this.cache.clear()
     for (const material of this.materials.values()) material.dispose()
     this.outlineMaterial.dispose()

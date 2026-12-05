@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
+import { useOnCancel } from '../hooks/useOnCancel'
 import { bounds, toWorld } from '../model/geometry'
 import { activeGrid } from '../model/grids'
+import { PRESETS, presetById } from '../model/presets'
+import type { Preset } from '../model/presets'
 import type { Shape, Vec2 } from '../model/types'
 import { useLayoutStore } from '../state/layoutStore'
+import { PresetIcon } from '../ui/ShapeMenu'
 import { LevelView } from './LevelView'
 import { useEditing } from './useEditing'
 
@@ -43,7 +47,14 @@ export default function View3D() {
   const activeHeight = useLayoutStore((s) => activeGrid(s.doc).height)
   const mode = useLayoutStore((s) => s.view3d)
   const frameToken = useLayoutStore((s) => s.frameToken)
-  const selecting = useLayoutStore((s) => s.tool === 'select')
+  const tool = useLayoutStore((s) => s.tool)
+  const selecting = tool === 'select'
+  const placing = tool === 'shape'
+  const spaceHeld = useLayoutStore((s) => s.spaceHeld)
+  const activePreset = useLayoutStore((s) => s.activePreset)
+  /** Where the list of shapes is open, in this window's pixels; null when it is closed. */
+  const [listAt, setListAt] = useState<Vec2 | null>(null)
+  useOnCancel(() => setListAt(null))
   const store = () => useLayoutStore.getState()
   const { readout } = useEditing(
     () => viewRef.current,
@@ -95,6 +106,18 @@ export default function View3D() {
     })
   }, [shapes, selection, ceilings, activeHeight, selecting])
 
+  // The mark of what a click would place belongs to the Shape tool with Space up. When either
+  // changes by a key, the pointer may not move again to clear it.
+  useEffect(() => {
+    if (!placing || spaceHeld) viewRef.current?.setOutline(null)
+  }, [placing, spaceHeld])
+
+  const pickPreset = (preset: Preset) => {
+    store().setActivePreset(preset.id)
+    store().setTool('shape')
+    setListAt(null)
+  }
+
   // The first value is where the token happened to be; only a later bump is a request.
   const firstToken = useRef(frameToken)
   useEffect(() => {
@@ -135,6 +158,22 @@ export default function View3D() {
         >
           Frame all
         </button>
+        <button
+          type="button"
+          className="view3d-shape"
+          aria-pressed={placing}
+          aria-haspopup="menu"
+          title="Place shapes in 3D (R)"
+          onClick={(e) => {
+            const box = e.currentTarget.getBoundingClientRect()
+            // Kept inside the window the view is in, which may be a narrow pop-out.
+            const width = e.currentTarget.ownerDocument.defaultView?.innerWidth ?? Infinity
+            setListAt(listAt ? null : [Math.max(0, Math.min(box.left, width - 190)), box.bottom + 4])
+            e.currentTarget.blur()
+          }}
+        >
+          {presetById(activePreset).label} ▾
+        </button>
         <span className="view3d-gap" />
         {docked ? (
           <button
@@ -162,14 +201,52 @@ export default function View3D() {
           ✕
         </button>
       </header>
-      <div className="view3d-host" ref={hostRef}>
+      {listAt && (
+        <>
+          <div
+            className="menu-backdrop"
+            onMouseDown={() => setListAt(null)}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              setListAt(null)
+            }}
+          />
+          <ul
+            className="shape-menu"
+            role="menu"
+            aria-label="Shapes"
+            style={{ left: listAt[0], top: listAt[1] }}
+          >
+            {PRESETS.map((preset) => (
+              <li key={preset.id} role="none">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={preset.id === activePreset ? 'active' : undefined}
+                  onClick={() => pickPreset(preset)}
+                >
+                  <PresetIcon preset={preset} />
+                  {preset.label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <div
+        className={`view3d-host${spaceHeld ? ' orbiting' : placing ? ' placing' : ''}`}
+        ref={hostRef}
+      >
         {failed ? (
           <p className="view3d-note">This browser could not start 3D graphics.</p>
         ) : (
           <canvas ref={canvasRef} />
         )}
         {readout && (
-          <div className="view3d-readout" style={{ left: readout.at[0], top: readout.at[1] }}>
+          <div
+            className={readout.flip ? 'view3d-readout flip' : 'view3d-readout'}
+            style={{ left: readout.at[0], top: readout.at[1] }}
+          >
             {readout.text}
           </div>
         )}
@@ -177,7 +254,9 @@ export default function View3D() {
       <p className="view3d-help">
         {selecting
           ? 'Click to select · drag a selected shape to move it · drag the arrow to lift · drag elsewhere to orbit'
-          : 'Drag to orbit · right-drag to pan · wheel to zoom · V to select in 3D'}
+          : placing
+            ? 'Click to place · drag to draw · Alt for any size · Space+drag to orbit · right-drag to pan'
+            : 'Drag to orbit · right-drag to pan · wheel to zoom · V to select in 3D'}
       </p>
     </section>
   )

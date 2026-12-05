@@ -720,6 +720,11 @@ select:focus-visible {
   border-color: var(--accent);
 }
 
+.view3d-head button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .view3d-check {
   align-items: center;
   color: var(--ink-dim);
@@ -746,6 +751,15 @@ select:focus-visible {
   inset: 0;
   position: absolute;
   width: 100%;
+}
+
+/* The camera controls write a pointer look onto the canvas itself, which these must beat. */
+.view3d-host.placing canvas {
+  cursor: crosshair !important;
+}
+
+.view3d-host.orbiting canvas {
+  cursor: grab !important;
 }
 
 .view3d-note {
@@ -782,4 +796,9 @@ select:focus-visible {
   position: absolute;
   transform: translate(14px, -50%);
   white-space: nowrap;
+}
+
+/* Near the right edge of the view the readout sits to the left of its point. */
+.view3d-readout.flip {
+  transform: translate(calc(-100% - 14px), -50%);
 }

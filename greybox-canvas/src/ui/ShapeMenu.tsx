@@ -4,7 +4,7 @@ import { useLayoutStore } from '../state/layoutStore'
 
 const ICON = 20
 
-function PresetIcon({ preset }: { preset: Preset }) {
+export function PresetIcon({ preset }: { preset: Preset }) {
   const points = preset
     .generate(ICON - 4, ICON - 4)
     .map(([x, y]) => `${x + ICON / 2},${y + ICON / 2}`)
