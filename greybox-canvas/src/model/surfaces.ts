@@ -118,3 +118,12 @@ export function surfaceAlongRay(
   }
   return onFloor()
 }
+
+/**
+ * Whether a press puts its new shape on the grid being worked on, without looking for a top.
+ * Lock to grid says yes; Shift held at the press does the opposite of the button, for that
+ * press only.
+ */
+export function lockedFor(lockToGrid: boolean, shift: boolean): boolean {
+  return lockToGrid !== shift
+}

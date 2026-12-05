@@ -1,6 +1,9 @@
 import { beforeEach, expect, test } from 'vitest'
 import { toWorld } from '../model/geometry'
-import { activeGrid, gridIdOf, gridOn } from '../model/grids'
+import { GROUND_ID, activeGrid, gridIdOf, gridOn } from '../model/grids'
+import { lockedFor } from '../model/surfaces'
+import { docGrids } from '../model/types'
+import type { Vec2 } from '../model/types'
 import { parseLayout, serializeLayout } from '../model/layoutFile'
 import { makeShape, useLayoutStore } from './layoutStore'
 
@@ -1397,4 +1400,110 @@ test('pick3d with a menu open closes the menu and nothing else', () => {
   s().pick3d(b, false)
   expect(s().labelMenuOpen).toBe(false)
   expect(s().selection).toEqual([a])
+})
+
+// --- Placing on a surface ---
+
+const square = (size: number): Vec2[] => [
+  [-size / 2, -size / 2],
+  [size / 2, -size / 2],
+  [size / 2, size / 2],
+  [-size / 2, size / 2],
+]
+const crateAt = (position: Vec2) =>
+  makeShape({ position, footprint: square(100), height: 100, name: 'Crate' })
+
+test('placeOn a top with no grid makes Top of it, puts the shape there and switches to it, one undo step', () => {
+  const crate = s().addShape(crateAt([0, 0]))
+  const steps = s().past.length
+  const id = s().placeOn(makeShape({ position: [0, 0], footprint: square(50) }), {
+    kind: 'top',
+    shapeId: crate,
+  })!
+  const grid = gridOn(s().doc, crate)!
+  expect(grid.name).toBe('Top of Crate')
+  const placed = s().doc.shapes.find((sh) => sh.id === id)!
+  expect(placed.grid).toBe(grid.id)
+  expect(placed.elevation).toBe(100)
+  expect(activeGrid(s().doc).id).toBe(grid.id)
+  expect(s().selection).toEqual([id])
+  expect(s().past.length).toBe(steps + 1)
+})
+
+test('placeOn reuses the relative grid a shape already has', () => {
+  const crate = s().addShape(crateAt([0, 0]))
+  const grid = s().buildOnTop(crate)!
+  s().setActiveGrid(GROUND_ID)
+  s().placeOn(makeShape({ position: [0, 0], footprint: square(50) }), { kind: 'top', shapeId: crate })
+  expect(docGrids(s().doc).filter((g) => g.on === crate)).toHaveLength(1)
+  expect(activeGrid(s().doc).id).toBe(grid)
+})
+
+test('undoing a placement removes the shape and the grid it made, back on the grid the user was on', () => {
+  const crate = s().addShape(crateAt([0, 0]))
+  s().placeOn(makeShape({ position: [0, 0], footprint: square(50) }), { kind: 'top', shapeId: crate })
+  s().undo()
+  expect(s().doc.shapes).toHaveLength(1)
+  expect(gridOn(s().doc, crate)).toBeUndefined()
+  expect(activeGrid(s().doc).id).toBe(GROUND_ID)
+  s().redo()
+  expect(activeGrid(s().doc).id).toBe(gridOn(s().doc, crate)!.id)
+})
+
+test('undo goes back to the grid the user was on, not the one the shape below stands on', () => {
+  const l1 = s().addGrid({ name: 'Level 1', height: 300 })!
+  const l2 = s().addGrid({ name: 'Level 2', height: 600 })!
+  s().setActiveGrid(l2)
+  const platform = s().addShape(crateAt([0, 0]))
+  s().setActiveGrid(l1)
+  s().placeOn(makeShape({ position: [0, 0], footprint: square(50) }), {
+    kind: 'top',
+    shapeId: platform,
+  })
+  s().undo()
+  expect(activeGrid(s().doc).id).toBe(l1)
+})
+
+test('placeOn open floor lands on that grid and switches to it', () => {
+  const crate = s().addShape(crateAt([0, 0]))
+  s().buildOnTop(crate)
+  const id = s().placeOn(makeShape({ position: [300, 0], footprint: square(50) }), {
+    kind: 'floor',
+    gridId: GROUND_ID,
+  })!
+  expect(activeGrid(s().doc).id).toBe(GROUND_ID)
+  expect(s().doc.shapes.find((sh) => sh.id === id)!.elevation).toBe(0)
+  expect(s().selection).toEqual([id])
+})
+
+test('placeOn a shape that is gone is refused and changes nothing', () => {
+  const before = s().doc
+  expect(
+    s().placeOn(makeShape({ position: [0, 0], footprint: square(50) }), { kind: 'top', shapeId: 'nope' }),
+  ).toBeNull()
+  expect(s().doc).toBe(before)
+})
+
+test('lockedFor: the button, and Shift doing the opposite for one press', () => {
+  expect(lockedFor(false, false)).toBe(false)
+  expect(lockedFor(false, true)).toBe(true)
+  expect(lockedFor(true, false)).toBe(true)
+  expect(lockedFor(true, true)).toBe(false)
+})
+
+test('Lock to grid starts off and can be turned on and off', () => {
+  expect(s().lockToGrid).toBe(false)
+  s().setLockToGrid(true)
+  expect(s().lockToGrid).toBe(true)
+  s().setLockToGrid(false)
+  expect(s().lockToGrid).toBe(false)
+})
+
+test('placeAim is set only when it changes', () => {
+  s().setPlaceAim({ targetId: 'a', text: 'Places on Top of A' })
+  const first = s().placeAim
+  s().setPlaceAim({ targetId: 'a', text: 'Places on Top of A' })
+  expect(s().placeAim).toBe(first)
+  s().setPlaceAim(null)
+  expect(s().placeAim).toBeNull()
 })

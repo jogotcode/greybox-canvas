@@ -33,6 +33,7 @@ import {
   withLabelChanges,
 } from '../model/labels'
 import type { LabelChanges } from '../model/labels'
+import type { Surface } from '../model/surfaces'
 import type { PresetId } from '../model/presets'
 import {
   DEFAULT_COLOR,
@@ -92,6 +93,16 @@ export interface LayoutState {
    * left-drag back to the view: it pans the 2D canvas and turns the 3D camera.
    */
   spaceHeld: boolean
+  /**
+   * Lock to grid: when on, every new shape goes on the grid being worked on and tops are not
+   * looked for. Shift held at a press does the opposite, for that press.
+   */
+  lockToGrid: boolean
+  /**
+   * What a press of the Shape tool or the Pen would build on, as the pointer stands: the shape
+   * whose top it is, if any, and the words for the status bar. Null when nothing is aimed.
+   */
+  placeAim: { targetId: string | null; text: string } | null
   /** Bumped to ask the 3D view to put the whole level back in sight. */
   frameToken: number
   /**
@@ -157,6 +168,8 @@ export interface LayoutState {
   setSplit(value: number): void
   setPointerIn3d(inside: boolean): void
   setSpaceHeld(held: boolean): void
+  setLockToGrid(on: boolean): void
+  setPlaceAim(aim: { targetId: string | null; text: string } | null): void
   frameAll(): void
   /**
    * Makes a grid the one being worked on. Not an undo step. Whatever is selected leaves the
@@ -182,6 +195,14 @@ export interface LayoutState {
    * active grid.
    */
   buildOnTop(shapeId: string): string | null
+  /**
+   * Places a new shape on a surface, as one undo step: on the top of a shape, which means on
+   * its relative grid, made now as Build on top makes it if it has none, or on a grid's open
+   * floor. That grid becomes the one being worked on, and the new shape the selection. Undoing
+   * it goes back to the grid that was being worked on before. Returns the new shape's id, or
+   * null if it could not be placed, in which case nothing changes.
+   */
+  placeOn(shape: Omit<Shape, 'id'>, surface: Surface): string | null
   /**
    * What a click in the 3D view does. A shape is selected; if it is on another grid, that grid
    * is switched to first. With "additive" (Shift) a shape of the active grid is added to the
@@ -228,6 +249,13 @@ export function makeShape(
 }
 
 let messageTimer: ReturnType<typeof setTimeout> | undefined
+
+/**
+ * The layouts on either side of a placement. Undo and redo usually carry the grid being worked
+ * on across, because it is a view setting; a placement switched grid itself, so undoing it goes
+ * back to the grid it was made from, and redoing it to the grid it landed on.
+ */
+const ownActive = new WeakSet<LayoutDocument>()
 
 /** What the layout and redo stack were when the current gesture began. */
 let gesture: { doc: LayoutDocument; future: LayoutDocument[] } | null = null
@@ -345,6 +373,17 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     return withActiveGrid(target, resolveActive(target, activeGrid(from)))
   }
 
+  /**
+   * The layout to go back or forward to in the undo history, with the grid being worked on
+   * carried over from the current one, or, for either side of a placement, its own.
+   */
+  const historyStep = (stored: LayoutDocument, current: LayoutDocument): LayoutDocument => {
+    const target = { ...stored, gridSize: current.gridSize }
+    return ownActive.has(stored)
+      ? withActiveGrid(target, resolveActive(target, activeGrid(stored)))
+      : carryActive(target, current)
+  }
+
   return {
     doc: emptyDocument(),
     selection: [],
@@ -366,6 +405,8 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     split: 0.5,
     pointerIn3d: false,
     spaceHeld: false,
+    lockToGrid: false,
+    placeAim: null,
     frameToken: 0,
     lastRefusal: null,
 
@@ -555,7 +596,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       if (past.length === 0 || gestureActive) return
       // The grid size and the active grid are view settings, not part of history, so they
       // carry over. If the active grid does not exist back then, the next one below takes over.
-      const previous = carryActive({ ...past[past.length - 1], gridSize: doc.gridSize }, doc)
+      const previous = historyStep(past[past.length - 1], doc)
       const kept = onActive(previous, selection)
       set({
         doc: previous,
@@ -571,7 +612,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     redo: () => {
       const { past, future, doc, selection, gestureActive } = get()
       if (future.length === 0 || gestureActive) return
-      const next = carryActive({ ...future[0], gridSize: doc.gridSize }, doc)
+      const next = historyStep(future[0], doc)
       const kept = onActive(next, selection)
       set({
         doc: next,
@@ -628,6 +669,13 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       set({ split: Math.min(MAX_SPLIT, Math.max(MIN_SPLIT, value)) })
     },
     setPointerIn3d: (pointerIn3d) => set({ pointerIn3d }),
+    setLockToGrid: (lockToGrid) => {
+      if (get().lockToGrid !== lockToGrid) set({ lockToGrid })
+    },
+    setPlaceAim: (placeAim) => {
+      if (sameValue(get().placeAim, placeAim)) return
+      set({ placeAim })
+    },
     setSpaceHeld: (spaceHeld) => {
       // A held key repeats; say so only when it changes.
       if (get().spaceHeld !== spaceHeld) set({ spaceHeld })
@@ -738,6 +786,41 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       return commit(withActiveGrid({ ...doc, grids: [...grids, def] }, def.id), [])
         ? def.id
         : null
+    },
+
+    placeOn: (shape, surface) => {
+      const { doc, gestureActive } = get()
+      if (gestureActive) return null
+      let grids = docGrids(doc)
+      let target: GridDef | undefined
+      if (surface.kind === 'top') {
+        const below = doc.shapes.find((sh) => sh.id === surface.shapeId)
+        if (!below) return null
+        target = gridOn(doc, below.id)
+        if (!target) {
+          // Made as Build on top makes it.
+          target = { id: newGridId(), name: topGridName(below, grids), height: topOf(below), on: below.id }
+          grids = [...grids, target]
+        }
+      } else {
+        target = gridById(doc, surface.gridId)
+        if (!target) return null
+      }
+      const id = newShapeId()
+      const { grid: _given, ...rest } = shape
+      const placed: Shape = { ...rest, id }
+      if (target.id !== GROUND_ID) {
+        placed.grid = target.id
+        placed.elevation = Math.round((shape.elevation + target.height) * 1000) / 1000 + 0
+      }
+      const withGrids = grids === docGrids(doc) ? doc : { ...doc, grids }
+      const next = withActiveGrid({ ...withGrids, shapes: [...doc.shapes, placed] }, target.id)
+      if (!commit(next, [id])) return null
+      const after = get()
+      ownActive.add(after.doc)
+      ownActive.add(after.past[after.past.length - 1])
+      set({ selection: [id] })
+      return id
     },
 
     pick3d: (shapeId, additive) => {

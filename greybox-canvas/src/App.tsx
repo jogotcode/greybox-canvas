@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Canvas } from './canvas/Canvas'
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts'
 import { useAutosave } from './state/useAutosave'
+import { usePlacePrefs } from './state/usePlacePrefs'
 import { useView3dPrefs } from './state/useView3dPrefs'
 import { FileMenu } from './ui/FileMenu'
 import { Inspector } from './ui/Inspector'
@@ -19,6 +20,7 @@ export default function App() {
   useAutosave()
   useKeyboardShortcuts()
   useView3dPrefs()
+  usePlacePrefs()
 
   // The 2D canvas and the docked 3D view share this area: side by side when it is wide enough,
   // one above the other when it is not.
