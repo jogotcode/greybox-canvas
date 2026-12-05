@@ -2,10 +2,9 @@ import type { KonvaEventObject } from 'konva/lib/Node'
 import { useEffect, useState } from 'react'
 import { Line } from 'react-konva'
 import { useOnCancel } from '../hooks/useOnCancel'
-import { isClickDrag, placementFromClick, placementFromDrag } from '../model/placement'
+import { placementBetween } from '../model/placement'
 import type { Placement } from '../model/placement'
 import { presetById } from '../model/presets'
-import { maybeSnapPoint } from '../model/snap'
 import { makeShape, useLayoutStore } from '../state/layoutStore'
 import { DimensionLabel } from './DimensionLabel'
 import { isToolPress, pointerWorld } from './toolProps'
@@ -31,27 +30,25 @@ export function ShapeTool({ stageRef, scale, spaceHeld }: ToolProps) {
       const { doc, activePreset } = useLayoutStore.getState()
       const preset = presetById(activePreset)
       const grid = doc.gridSize
-      const start = maybeSnapPoint(rawStart, grid, !e.evt.altKey)
+      const altAtPress = e.evt.altKey
       let rawEnd = rawStart
-      let alt = e.evt.altKey
+      let alt = altAtPress
 
-      const placement = () => {
-        if (isClickDrag(rawStart, rawEnd, grid)) return placementFromClick(rawStart, preset, grid)
-        const end = maybeSnapPoint(rawEnd, grid, !alt)
-        return placementFromDrag(start, end, preset, alt ? 1 : grid)
-      }
+      const between = () =>
+        placementBetween(rawStart, rawEnd, preset, grid, { start: altAtPress, end: alt })
 
       const onMove = (move: MouseEvent) => {
         stage.setPointersPositions(move)
         rawEnd = pointerWorld(stage) ?? rawEnd
         alt = move.altKey
-        setPreview(isClickDrag(rawStart, rawEnd, grid) ? null : placement())
+        const { placement, drawn } = between()
+        setPreview(drawn ? placement : null)
       }
       const onUp = () => {
         window.removeEventListener('mousemove', onMove)
         window.removeEventListener('mouseup', onUp)
         setPreview(null)
-        const placed = placement()
+        const placed = between().placement
         useLayoutStore.getState().addShape(makeShape({ ...placed, name: preset.label }))
       }
       window.addEventListener('mousemove', onMove)

@@ -1,6 +1,12 @@
 import { expect, test } from 'vitest'
 import { bounds } from './geometry'
-import { isClickDrag, placementFromClick, placementFromDrag } from './placement'
+import {
+  isClickDrag,
+  placementBetween,
+  placementFromClick,
+  placementFromDrag,
+  placementOutline,
+} from './placement'
 import { presetById } from './presets'
 
 const rect = presetById('rectangle')
@@ -48,4 +54,39 @@ test('isClickDrag is true only when the pointer moved less than one cell on both
   expect(isClickDrag([0, 0], [50, 99], 100)).toBe(true)
   expect(isClickDrag([0, 0], [100, 0], 100)).toBe(false)
   expect(isClickDrag([0, 0], [0, -100], 100)).toBe(false)
+})
+
+const rectangle = rect
+
+test('placementBetween: ends within one cell place the default size on the cell under the start', () => {
+  const result = placementBetween([130, 170], [140, 185], rectangle, 100, { start: false, end: false })
+  expect(result.drawn).toBe(false)
+  expect(result.placement).toEqual(placementFromClick([130, 170], rectangle, 100))
+  expect(result.placement.position).toEqual([150, 150])
+})
+
+test('placementBetween: a drag fits the preset between the snapped ends', () => {
+  const result = placementBetween([130, 170], [420, 330], rectangle, 100, { start: false, end: false })
+  expect(result.drawn).toBe(true)
+  expect(result.placement.position).toEqual([250, 250])
+  expect(result.placement.footprint).toEqual(rectangle.generate(300, 100))
+})
+
+test('placementBetween: a free end is kept to a tenth and the smallest side is 1', () => {
+  const result = placementBetween([130, 170], [420.26, 330], rectangle, 100, { start: false, end: true })
+  expect(result.placement).toEqual(placementFromDrag([100, 200], [420.3, 330], rectangle, 1))
+})
+
+test('placementBetween: a free start is not snapped', () => {
+  const result = placementBetween([130.04, 170], [420, 330], rectangle, 100, { start: true, end: false })
+  expect(result.placement).toEqual(placementFromDrag([130, 170], [400, 300], rectangle, 100))
+})
+
+test('placementOutline is the footprint moved to the position', () => {
+  expect(placementOutline({ position: [250, 150], footprint: rectangle.generate(100, 100) })).toEqual([
+    [200, 100],
+    [300, 100],
+    [300, 200],
+    [200, 200],
+  ])
 })

@@ -1,4 +1,5 @@
 import type { Preset } from './presets'
+import { maybeSnapPoint } from './snap'
 import { DEFAULT_SIZE } from './types'
 import type { Vec2 } from './types'
 
@@ -41,4 +42,34 @@ export function placementFromClick(point: Vec2, preset: Preset, gridSize: number
     position: [left + DEFAULT_SIZE / 2, top + DEFAULT_SIZE / 2],
     footprint: preset.generate(DEFAULT_SIZE, DEFAULT_SIZE),
   }
+}
+
+/**
+ * What a press at one point of the layout, released at another, places. This is the whole of
+ * the Shape tool's arithmetic, shared by the 2D canvas and the 3D view so that the same press
+ * and release give the same shape in both.
+ *
+ * Ends within one cell of each other place the preset at the default size, and `drawn` is
+ * false. Otherwise the preset is fitted between the two ends, each snapped to the cell size
+ * unless it is free (Alt held when that end was set).
+ */
+export function placementBetween(
+  rawStart: Vec2,
+  rawEnd: Vec2,
+  preset: Preset,
+  gridSize: number,
+  free: { start: boolean; end: boolean },
+): { placement: Placement; drawn: boolean } {
+  if (isClickDrag(rawStart, rawEnd, gridSize)) {
+    return { placement: placementFromClick(rawStart, preset, gridSize), drawn: false }
+  }
+  const start = maybeSnapPoint(rawStart, gridSize, !free.start)
+  const end = maybeSnapPoint(rawEnd, gridSize, !free.end)
+  return { placement: placementFromDrag(start, end, preset, free.end ? 1 : gridSize), drawn: true }
+}
+
+/** A placement's outline as points of the layout. */
+export function placementOutline(placement: Placement): Vec2[] {
+  const [x, y] = placement.position
+  return placement.footprint.map(([px, py]): Vec2 => [px + x, py + y])
 }
