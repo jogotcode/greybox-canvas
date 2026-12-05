@@ -87,6 +87,11 @@ export interface LayoutState {
   split: number
   /** True while the pointer is over the docked 3D view, so its own keys know to act. */
   pointerIn3d: boolean
+  /**
+   * True while the Space bar is held outside a text box, in either window. Space gives a
+   * left-drag back to the view: it pans the 2D canvas and turns the 3D camera.
+   */
+  spaceHeld: boolean
   /** Bumped to ask the 3D view to put the whole level back in sight. */
   frameToken: number
   /**
@@ -151,6 +156,7 @@ export interface LayoutState {
   /** Sets the docked panel's share of the space. Kept between 0.2 and 0.8; not a number is ignored. */
   setSplit(value: number): void
   setPointerIn3d(inside: boolean): void
+  setSpaceHeld(held: boolean): void
   frameAll(): void
   /**
    * Makes a grid the one being worked on. Not an undo step. Whatever is selected leaves the
@@ -359,6 +365,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     ceilings: false,
     split: 0.5,
     pointerIn3d: false,
+    spaceHeld: false,
     frameToken: 0,
     lastRefusal: null,
 
@@ -621,6 +628,10 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       set({ split: Math.min(MAX_SPLIT, Math.max(MIN_SPLIT, value)) })
     },
     setPointerIn3d: (pointerIn3d) => set({ pointerIn3d }),
+    setSpaceHeld: (spaceHeld) => {
+      // A held key repeats; say so only when it changes.
+      if (get().spaceHeld !== spaceHeld) set({ spaceHeld })
+    },
     frameAll: () => set({ frameToken: get().frameToken + 1 }),
 
     setActiveGrid: (id) => {

@@ -70,7 +70,7 @@ test('looking straight down the line gives nothing', () => {
 })
 
 const press = (over: Partial<Parameters<typeof pressAction>[0]>) =>
-  pressAction({ tool: 'select', onArrow: false, shapeId: null, selection: [], ...over })
+  pressAction({ tool: 'select', onArrow: false, shapeId: null, selection: [], space: false, ...over })
 
 test('a press on the arrow lifts', () => {
   expect(press({ onArrow: true, selection: ['a'] })).toBe('lift')
@@ -89,9 +89,8 @@ test('a press on empty space belongs to the camera', () => {
   expect(press({ selection: ['a'] })).toBe('camera')
 })
 
-test('with another tool every press belongs to the camera', () => {
+test('with the Pen or Edit Points every press belongs to the camera', () => {
   expect(press({ tool: 'pen', onArrow: true, selection: ['a'] })).toBe('camera')
-  expect(press({ tool: 'shape', shapeId: 'a', selection: ['a'] })).toBe('camera')
   expect(press({ tool: 'editPoints', shapeId: 'a', selection: ['a'] })).toBe('camera')
 })
 
@@ -99,4 +98,20 @@ test('a click is within four pixels', () => {
   expect(isClick([10, 10], [13, 12])).toBe(true)
   expect(isClick([10, 10], [15, 10])).toBe(false)
   expect(isClick([10, 10], [10, 10])).toBe(true)
+})
+
+test('with Space held every press belongs to the camera', () => {
+  expect(press({ space: true, onArrow: true, selection: ['a'] })).toBe('camera')
+  expect(press({ space: true, shapeId: 'a', selection: ['a'] })).toBe('camera')
+  expect(press({ space: true, tool: 'shape' })).toBe('camera')
+})
+
+test('with the Shape tool a press places, whatever is under the pointer', () => {
+  expect(press({ tool: 'shape' })).toBe('place')
+  expect(press({ tool: 'shape', shapeId: 'a', selection: ['a'] })).toBe('place')
+})
+
+test('the Pen and Edit Points still leave every press to the camera', () => {
+  expect(press({ tool: 'pen', shapeId: 'a', selection: ['a'] })).toBe('camera')
+  expect(press({ tool: 'editPoints' })).toBe('camera')
 })

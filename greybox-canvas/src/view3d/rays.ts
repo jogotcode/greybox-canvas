@@ -52,19 +52,25 @@ export function heightOnAxis(ray: Ray, axis: Vec2): number | null {
 }
 
 /** What a press in the 3D view starts. */
-export type PressAction = 'lift' | 'move' | 'camera'
+export type PressAction = 'lift' | 'move' | 'place' | 'camera'
 
 /**
- * Decides what a left press starts. Only the Select tool edits in 3D. The arrow lifts. A shape
- * that is already selected moves. Everything else, a shape that is not selected or empty
- * space, belongs to the camera, which is what keeps looking around from ever moving anything.
+ * Decides what a left press starts. With Space held it is always the camera's, whatever the
+ * tool. With the Shape tool it places a shape, wherever it lands. With the Select tool the
+ * arrow lifts and a shape that is already selected moves. Everything else, a shape that is not
+ * selected, empty space, or any press with the Pen or Edit Points, belongs to the camera,
+ * which is what keeps looking around from ever moving anything.
  */
 export function pressAction(input: {
   tool: Tool
   onArrow: boolean
   shapeId: string | null
   selection: string[]
+  /** Whether the Space bar is held. */
+  space: boolean
 }): PressAction {
+  if (input.space) return 'camera'
+  if (input.tool === 'shape') return 'place'
   if (input.tool !== 'select') return 'camera'
   if (input.onArrow) return 'lift'
   if (input.shapeId !== null && input.selection.includes(input.shapeId)) return 'move'

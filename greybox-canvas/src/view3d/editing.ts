@@ -106,6 +106,7 @@ export function attachEditing(
       onArrow,
       shapeId: hit?.shapeId ?? null,
       selection: state.selection,
+      space: state.spaceHeld,
     })
     const held: Press = {
       pointerId: e.pointerId,
@@ -117,7 +118,7 @@ export function attachEditing(
       started: false,
     }
     press = held
-    if (action === 'camera') return
+    if (action === 'camera' || action === 'place') return
 
     const shapes = selectedShapes()
     if (shapes.length === 0) return

@@ -52,15 +52,39 @@ export function keyIsForCanvas(e: { target: unknown }): boolean {
   return !store.labelMenuOpen && !store.gridMenuOpen
 }
 
+/**
+ * Keeps track of whether the Space bar is held, for whichever window the key was pressed in.
+ * Space typed into a text box or pressed on a dropdown is left alone. Otherwise it is kept
+ * from scrolling the page and is held until it comes up.
+ */
+export function handleSpaceKey(e: {
+  type: string
+  code: string
+  target: unknown
+  preventDefault(): void
+}): void {
+  if (e.code !== 'Space') return
+  const store = useLayoutStore.getState()
+  if (e.type === 'keyup') {
+    store.setSpaceHeld(false)
+    return
+  }
+  if (e.type !== 'keydown') return
+  const tag = tagOf(e.target)
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+  e.preventDefault()
+  store.setSpaceHeld(true)
+}
+
 /** Keys that mean something only in the main window and do nothing in the 3D view's own. */
-const NOT_IN_POP_OUT = new Set(['l', 'g', '3', 'r', 'p', 'a'])
+const NOT_IN_POP_OUT = new Set(['l', 'g', '3', 'p', 'a'])
 
 /**
  * Acts on one key press in the 3D view's own window. Most keys do what they do in the main
  * window, since they act on the selection, which the two windows share. Left out are L and G,
  * which would open a menu in the main window where the user may not be looking; 3, which would
- * close the window being worked in; and R, P and A, which pick tools the 3D view cannot use
- * yet. F frames the level without the pointer having to be anywhere in particular.
+ * close the window being worked in; and P and A, which pick tools the 3D view cannot use yet.
+ * F frames the level without the pointer having to be anywhere in particular.
  */
 export function handlePopOutShortcut(e: ShortcutEvent, ctx: ShortcutContext): void {
   const key = e.key.toLowerCase()

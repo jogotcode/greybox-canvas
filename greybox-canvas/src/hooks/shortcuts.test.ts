@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from 'vitest'
 import { makeShape, useLayoutStore } from '../state/layoutStore'
-import { handlePopOutShortcut, handleShortcut, keyIsForCanvas } from './shortcuts'
+import { handlePopOutShortcut, handleShortcut, handleSpaceKey, keyIsForCanvas } from './shortcuts'
 import type { ShortcutEvent } from './shortcuts'
 
 const s = () => useLayoutStore.getState()
@@ -34,6 +34,7 @@ const press = (k: string, extra: Partial<ShortcutEvent> = {}, pointerDown = fals
 beforeEach(() => {
   s().newDocument()
   s().setTool('select')
+  s().setSpaceHeld(false)
   prevented = 0
 })
 
@@ -375,7 +376,7 @@ test('F frames the level from the pop-out window', () => {
 test('the pop-out window ignores keys that belong to the main window', () => {
   s().addShape(sq())
   s().setView3d('popped')
-  for (const k of ['l', 'g', '3', 'r', 'p', 'a']) popOut(k)
+  for (const k of ['l', 'g', '3', 'p', 'a']) popOut(k)
   expect(s().labelMenuOpen).toBe(false)
   expect(s().gridMenuOpen).toBe(false)
   expect(s().view3d).toBe('popped')
@@ -387,4 +388,34 @@ test('the pop-out window ignores keys during a drag', () => {
   const token = s().frameToken
   handlePopOutShortcut(key('f'), { pointerDown: true })
   expect(s().frameToken).toBe(token)
+})
+
+const space = (type: string, target: unknown = null, code = 'Space') => {
+  let stopped = 0
+  handleSpaceKey({ type, code, target, preventDefault: () => (stopped += 1) })
+  return stopped
+}
+
+test('Space is held from its keydown to its keyup', () => {
+  expect(space('keydown')).toBe(1)
+  expect(s().spaceHeld).toBe(true)
+  space('keyup')
+  expect(s().spaceHeld).toBe(false)
+})
+
+test('Space typed into a text box is not held and is left alone', () => {
+  expect(space('keydown', { tagName: 'INPUT' })).toBe(0)
+  expect(s().spaceHeld).toBe(false)
+})
+
+test('other keys do not touch Space', () => {
+  space('keydown', null, 'KeyA')
+  expect(s().spaceHeld).toBe(false)
+})
+
+test('R picks the Shape tool in the pop-out window', () => {
+  s().setView3d('popped')
+  popOut('r')
+  expect(s().tool).toBe('shape')
+  s().setView3d('closed')
 })

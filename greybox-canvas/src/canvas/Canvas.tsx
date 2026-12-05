@@ -2,6 +2,7 @@ import Konva from 'konva'
 import type { KonvaEventObject } from 'konva/lib/Node'
 import { useEffect, useRef, useState } from 'react'
 import { Layer, Stage } from 'react-konva'
+import { handleSpaceKey } from '../hooks/shortcuts'
 import { toLocal } from '../model/geometry'
 import { activeGrid, activeShapes, dimmedShapes } from '../model/grids'
 import { drawOrder, pointInPolygon, roomInner } from '../model/room'
@@ -28,7 +29,7 @@ export function Canvas() {
   const stageRef = useRef<Konva.Stage>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [viewport, setViewport] = useState<Viewport>({ x: 0, y: 0, scale: INITIAL_SCALE })
-  const [spaceHeld, setSpaceHeld] = useState(false)
+  const spaceHeld = useLayoutStore((s) => s.spaceHeld)
   const [panning, setPanning] = useState(false)
   const centered = useRef(false)
 
@@ -62,19 +63,12 @@ export function Canvas() {
     setViewport((v) => ({ ...v, x: Math.round(size.width / 2), y: Math.round(size.height / 2) }))
   }, [size])
 
-  // Space bar turns the left button into a pan.
+  // Space bar turns the left button into a pan. Whether it is held is kept in the store, so
+  // the 3D view, which turns its camera with it, reads the same value.
   useEffect(() => {
-    const typing = (target: EventTarget | null) =>
-      target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)
-    const onDown = (e: KeyboardEvent) => {
-      if (e.code !== 'Space' || typing(e.target)) return
-      e.preventDefault()
-      setSpaceHeld(true)
-    }
-    const onUp = (e: KeyboardEvent) => {
-      if (e.code === 'Space') setSpaceHeld(false)
-    }
-    const onBlur = () => setSpaceHeld(false)
+    const onDown = (e: KeyboardEvent) => handleSpaceKey(e)
+    const onUp = (e: KeyboardEvent) => handleSpaceKey(e)
+    const onBlur = () => useLayoutStore.getState().setSpaceHeld(false)
     window.addEventListener('keydown', onDown)
     window.addEventListener('keyup', onUp)
     window.addEventListener('blur', onBlur)
