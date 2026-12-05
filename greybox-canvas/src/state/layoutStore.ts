@@ -73,6 +73,8 @@ export interface LayoutState {
   gestureActive: boolean
   /** Points placed so far by the Pen tool, in world cm. */
   penPoints: Vec2[]
+  /** Where the Pen's outline will be placed, decided by its first point. Null with no points. */
+  penSurface: Surface | null
   /** True while the Labels pop-out is showing. */
   labelMenuOpen: boolean
   /** True while the Grids pop-out is showing. Only one pop-out is open at a time. */
@@ -155,6 +157,7 @@ export interface LayoutState {
   closeShapeMenu(): void
   setSelectedVertex(i: number | null): void
   setPenPoints(points: Vec2[]): void
+  setPenSurface(surface: Surface | null): void
   cancelCurrent(): void
   openLabelMenu(): void
   closeLabelMenu(): void
@@ -342,7 +345,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       selectedVertex: sameSelection ? selectedVertex : null,
       labelMenuOpen: kept.length > 0 && labelMenuOpen,
       // A Pen outline belongs to the grid it was started on.
-      ...(activeGrid(settled.doc).id !== activeGrid(doc).id ? { penPoints: [] } : {}),
+      ...(activeGrid(settled.doc).id !== activeGrid(doc).id ? { penPoints: [], penSurface: null } : {}),
     })
     const text = [message, settled.note].filter(Boolean).join(' ')
     if (text) get().showMessage(text)
@@ -398,6 +401,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     cancelToken: 0,
     gestureActive: false,
     penPoints: [],
+    penSurface: null,
     labelMenuOpen: false,
     gridMenuOpen: false,
     view3d: 'closed',
@@ -410,7 +414,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     frameToken: 0,
     lastRefusal: null,
 
-    setTool: (tool) => set({ tool, selectedVertex: null, penPoints: [] }),
+    setTool: (tool) => set({ tool, selectedVertex: null, penPoints: [], penSurface: null }),
     setActivePreset: (activePreset) => set({ activePreset }),
     setGridSize: (gridSize) => set({ doc: { ...get().doc, gridSize } }),
     select: (ids) => {
@@ -634,6 +638,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         selectedVertex: null,
         gestureActive: false,
         penPoints: [],
+        penSurface: null,
         labelMenuOpen: false,
         gridMenuOpen: false,
         lastRefusal: null,
@@ -652,7 +657,9 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     openShapeMenu: (at) => set({ shapeMenuAt: at }),
     closeShapeMenu: () => set({ shapeMenuAt: null }),
     setSelectedVertex: (selectedVertex) => set({ selectedVertex }),
-    setPenPoints: (penPoints) => set({ penPoints }),
+    setPenPoints: (penPoints) =>
+      set(penPoints.length === 0 ? { penPoints, penSurface: null } : { penPoints }),
+    setPenSurface: (penSurface) => set({ penSurface }),
     cancelCurrent: () =>
       set({ cancelToken: get().cancelToken + 1, shapeMenuAt: null, selectedVertex: null }),
 
@@ -692,6 +699,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         selection: onActive(next, selection),
         selectedVertex: null,
         penPoints: [],
+        penSurface: null,
         labelMenuOpen: false,
       })
     },

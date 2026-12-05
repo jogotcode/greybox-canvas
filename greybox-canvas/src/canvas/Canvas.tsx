@@ -41,6 +41,8 @@ export function Canvas() {
   const dimmed = dimmedShapes(doc)
   // On a relative grid, the shape being built on is picked out among the dimmed ones.
   const supportId = activeGrid(doc).on
+  // The shape a press of the Shape tool or the Pen would build on is picked out the same way.
+  const aimedId = useLayoutStore((s) => s.placeAim?.targetId ?? null)
   const selection = useLayoutStore((s) => s.selection)
   const setCursorWorld = useLayoutStore((s) => s.setCursorWorld)
   const openShapeMenu = useLayoutStore((s) => s.openShapeMenu)
@@ -161,7 +163,7 @@ export function Canvas() {
               selected={false}
               draggable={false}
               dimmed
-              support={shape.id === supportId}
+              support={shape.id === supportId || shape.id === aimedId}
             />
           ))}
           {drawOrder(shapes).map((shape) => (
@@ -170,6 +172,7 @@ export function Canvas() {
               shape={shape}
               selected={selection.includes(shape.id)}
               draggable={tool === 'select' && !spaceHeld}
+              support={shape.id === aimedId}
             />
           ))}
         </Layer>

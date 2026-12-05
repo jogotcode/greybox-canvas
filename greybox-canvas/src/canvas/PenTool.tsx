@@ -4,10 +4,12 @@ import { Circle, Line } from 'react-konva'
 import { keyIsForCanvas } from '../hooks/shortcuts'
 import { useOnCancel } from '../hooks/useOnCancel'
 import { polygonProblem, recenter } from '../model/geometry'
+import { activeGrid } from '../model/grids'
 import { maybeSnapPoint } from '../model/snap'
 import type { Vec2 } from '../model/types'
 import { makeShape, useLayoutStore } from '../state/layoutStore'
 import { DimensionLabel } from './DimensionLabel'
+import { surfaceFor2d, usePlaceAim } from './placeAim'
 import { isToolPress, pointerWorld } from './toolProps'
 import type { ToolProps } from './toolProps'
 
@@ -25,11 +27,13 @@ const samePoint = (a: Vec2, b: Vec2) => a[0] === b[0] && a[1] === b[1]
 /**
  * The Pen tool: click to place points, then click the first point, press Enter or double-click
  * to close the polygon into a shape. Escape discards the points; a second Escape leaves the tool.
+ * The first point decides what the outline stands on: a shape's top, or the open floor.
  */
 export function PenTool({ stageRef, scale, spaceHeld }: ToolProps) {
   // The points live in the store so Backspace and Ctrl+Z can take the last one back.
   const points = useLayoutStore((s) => s.penPoints)
   const [cursor, setCursor] = useState<Vec2 | null>(null)
+  usePlaceAim(stageRef, () => useLayoutStore.getState().penSurface)
 
   useOnCancel(() => {
     const store = useLayoutStore.getState()
@@ -56,7 +60,9 @@ export function PenTool({ stageRef, scale, spaceHeld }: ToolProps) {
         return
       }
       const { footprint, center } = recenter(current)
-      store().addShape(makeShape({ position: center, footprint, name: 'Polygon' }))
+      const { doc, penSurface } = store()
+      const surface = penSurface ?? { kind: 'floor' as const, gridId: activeGrid(doc).id }
+      store().placeOn(makeShape({ position: center, footprint, name: 'Polygon' }), surface)
       store().setPenPoints([])
     }
 
@@ -83,6 +89,7 @@ export function PenTool({ stageRef, scale, spaceHeld }: ToolProps) {
       }
       // A point on top of one already placed could never be part of a valid shape.
       if (current.some((existing) => samePoint(existing, p))) return
+      if (current.length === 0) store().setPenSurface(surfaceFor2d(raw, e.evt.shiftKey))
       store().setPenPoints([...current, p])
     }
 

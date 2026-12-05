@@ -7,17 +7,20 @@ import type { Placement } from '../model/placement'
 import { presetById } from '../model/presets'
 import { makeShape, useLayoutStore } from '../state/layoutStore'
 import { DimensionLabel } from './DimensionLabel'
+import { surfaceFor2d, usePlaceAim } from './placeAim'
 import { isToolPress, pointerWorld } from './toolProps'
 import type { ToolProps } from './toolProps'
 
 /**
  * The Shape tool: drag to place the active preset sized to the drag, or click to place it at the
- * default size. The tool stays active so several shapes can be placed in a row.
+ * default size. The tool stays active so several shapes can be placed in a row. Pressed inside
+ * a shape's outline, the new shape goes on that shape's top (see surfaceFor2d).
  */
 export function ShapeTool({ stageRef, scale, spaceHeld }: ToolProps) {
   const [preview, setPreview] = useState<Placement | null>(null)
 
   useOnCancel(() => useLayoutStore.getState().setTool('select'))
+  usePlaceAim(stageRef)
 
   useEffect(() => {
     const stage = stageRef.current
@@ -31,6 +34,8 @@ export function ShapeTool({ stageRef, scale, spaceHeld }: ToolProps) {
       const preset = presetById(activePreset)
       const grid = doc.gridSize
       const altAtPress = e.evt.altKey
+      // Where the press is decides what the shape stands on, however far the drag goes.
+      const surface = surfaceFor2d(rawStart, e.evt.shiftKey)
       let rawEnd = rawStart
       let alt = altAtPress
 
@@ -49,7 +54,7 @@ export function ShapeTool({ stageRef, scale, spaceHeld }: ToolProps) {
         window.removeEventListener('mouseup', onUp)
         setPreview(null)
         const placed = between().placement
-        useLayoutStore.getState().addShape(makeShape({ ...placed, name: preset.label }))
+        useLayoutStore.getState().placeOn(makeShape({ ...placed, name: preset.label }), surface)
       }
       window.addEventListener('mousemove', onMove)
       window.addEventListener('mouseup', onUp)

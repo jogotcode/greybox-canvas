@@ -1507,3 +1507,13 @@ test('placeAim is set only when it changes', () => {
   s().setPlaceAim(null)
   expect(s().placeAim).toBeNull()
 })
+
+test('the Pen forgets its surface when its points are cleared', () => {
+  s().setPenSurface({ kind: 'floor', gridId: GROUND_ID })
+  s().setPenPoints([[0, 0]])
+  s().setPenPoints([])
+  expect(s().penSurface).toBeNull()
+  s().setPenSurface({ kind: 'floor', gridId: GROUND_ID })
+  s().setTool('select')
+  expect(s().penSurface).toBeNull()
+})

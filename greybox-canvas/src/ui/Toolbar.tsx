@@ -27,6 +27,7 @@ export function Toolbar({ children }: { children?: React.ReactNode }) {
   const grid = useLayoutStore((s) => activeGrid(s.doc))
   const gridMenuOpen = useLayoutStore((s) => s.gridMenuOpen)
   const view3d = useLayoutStore((s) => s.view3d)
+  const lockToGrid = useLayoutStore((s) => s.lockToGrid)
   const setTool = useLayoutStore((s) => s.setTool)
   const setGridSize = useLayoutStore((s) => s.setGridSize)
   const openShapeMenu = useLayoutStore((s) => s.openShapeMenu)
@@ -97,6 +98,18 @@ export function Toolbar({ children }: { children?: React.ReactNode }) {
         </button>
         <GridMenu />
       </div>
+      <button
+        type="button"
+        className={lockToGrid ? 'tool active' : 'tool'}
+        aria-pressed={lockToGrid}
+        title="Lock to grid: new shapes go on the grid you are on, not on top of the shape under the pointer. Hold Shift to do the opposite for one press."
+        onClick={(e) => {
+          useLayoutStore.getState().setLockToGrid(!lockToGrid)
+          e.currentTarget.blur()
+        }}
+      >
+        Lock to grid
+      </button>
       <button
         type="button"
         className={view3d === 'closed' ? 'tool' : 'tool active'}

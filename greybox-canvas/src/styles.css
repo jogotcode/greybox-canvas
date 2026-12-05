@@ -814,3 +814,9 @@ select:focus-visible {
 .view3d-readout.flip {
   transform: translate(calc(-100% - 14px), -50%);
 }
+
+/* Where a press of the Shape tool or the Pen would land, such as "Places on Top of Crate". */
+.status-aim {
+  color: var(--accent);
+  white-space: nowrap;
+}

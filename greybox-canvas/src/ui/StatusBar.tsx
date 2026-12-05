@@ -8,6 +8,7 @@ export function StatusBar() {
   const message = useLayoutStore((s) => s.message)
   const count = useLayoutStore((s) => s.doc.shapes.length)
   const grid = useLayoutStore((s) => activeGrid(s.doc))
+  const aim = useLayoutStore((s) => s.placeAim)
 
   return (
     <footer className="status-bar">
@@ -18,6 +19,7 @@ export function StatusBar() {
       <span>
         On {grid.name} · {formatCm(grid.height)} cm
       </span>
+      {aim && <span className="status-aim">{aim.text}</span>}
       <span>
         {count} {count === 1 ? 'shape' : 'shapes'}
       </span>
