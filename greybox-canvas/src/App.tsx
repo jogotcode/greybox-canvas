@@ -10,6 +10,7 @@ import { ShapeMenu } from './ui/ShapeMenu'
 import { StatusBar } from './ui/StatusBar'
 import { Toolbar } from './ui/Toolbar'
 import { View3DDock } from './ui/View3DDock'
+import { View3DWindow } from './ui/View3DWindow'
 
 /** Below this width the 2D canvas and the docked 3D view sit one above the other. */
 const SIDE_BY_SIDE_MIN = 700
@@ -46,6 +47,7 @@ export default function App() {
       <StatusBar />
       <ShapeMenu />
       <LabelMenu />
+      <View3DWindow />
     </div>
   )
 }

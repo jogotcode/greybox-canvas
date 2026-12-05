@@ -763,3 +763,10 @@ select:focus-visible {
   pointer-events: none;
   position: absolute;
 }
+
+/* The 3D view's own window: the view fills it. */
+.view3d-window {
+  display: flex;
+  height: 100vh;
+  width: 100vw;
+}

@@ -1,0 +1,77 @@
+import { Suspense, lazy, useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useLayoutStore } from '../state/layoutStore'
+
+const View3D = lazy(() => import('../view3d/View3D'))
+
+const BLOCKED = 'The browser blocked the 3D window. Allow pop-ups for this page to use it.'
+
+/**
+ * The 3D view in a browser window of its own, for a second screen. The window is opened and
+ * owned by this one, and the view is drawn into it from here, so there is still one layout, one
+ * selection and one undo history: the two windows cannot disagree. It renders nothing unless the
+ * view is popped out.
+ */
+export function View3DWindow() {
+  const mode = useLayoutStore((s) => s.view3d)
+  const [host, setHost] = useState<HTMLElement | null>(null)
+
+  useEffect(() => {
+    if (mode !== 'popped') return
+    const store = () => useLayoutStore.getState()
+    const popup = window.open('', 'greybox-canvas-3d', 'popup,width=960,height=720')
+    if (!popup) {
+      store().setView3d('docked')
+      store().showMessage(BLOCKED)
+      return
+    }
+
+    // The window may be one left over from before; start it clean either way.
+    const doc = popup.document
+    doc.head.replaceChildren()
+    doc.body.replaceChildren()
+    for (const node of document.head.querySelectorAll('style, link[rel="stylesheet"]')) {
+      doc.head.appendChild(node.cloneNode(true))
+    }
+    // After the head is cleared, or the title would be cleared with it.
+    doc.title = 'Greybox Canvas 3D'
+    const root = doc.createElement('div')
+    root.className = 'view3d-window'
+    doc.body.appendChild(root)
+
+    // Closing the window with its own close button closes the view. Closing it from here,
+    // because the view was docked or closed in the app, must not report back a second time.
+    let closedFromHere = false
+    const onWindowGone = () => {
+      if (!closedFromHere && store().view3d === 'popped') store().setView3d('closed')
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() === 'f' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        store().frameAll()
+      }
+    }
+    const closeWithMain = () => popup.close()
+    popup.addEventListener('pagehide', onWindowGone)
+    popup.addEventListener('keydown', onKey)
+    window.addEventListener('pagehide', closeWithMain)
+    // Show the view once this effect has finished setting the window up.
+    queueMicrotask(() => setHost(root))
+
+    return () => {
+      closedFromHere = true
+      window.removeEventListener('pagehide', closeWithMain)
+      popup.removeEventListener('pagehide', onWindowGone)
+      popup.removeEventListener('keydown', onKey)
+      setHost(null)
+      popup.close()
+    }
+  }, [mode])
+
+  if (mode !== 'popped' || !host) return null
+  return createPortal(
+    <Suspense fallback={<p className="view3d-note">Loading the 3D view…</p>}>
+      <View3D />
+    </Suspense>,
+    host,
+  )
+}
