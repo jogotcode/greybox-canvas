@@ -26,6 +26,17 @@ export interface LevelInput {
   arrow: { at: Vec2; height: number } | null
 }
 
+/**
+ * A mark a tool leaves on a level plane: an outline through points of the layout, at a height.
+ * It is not a shape and is not in the layout. `drawing` is false for the hint of what a click
+ * would place, and true for a shape that is being drawn.
+ */
+export interface ToolMark {
+  points: Vec2[]
+  height: number
+  drawing: boolean
+}
+
 /** What was built for one shape: its meshes, and which of them are ceilings. */
 interface Built {
   shapeId: string
@@ -247,6 +258,9 @@ export class LevelView {
     this.outlineHover()
     this.requestRender()
   }
+
+  /** Shows a tool's mark on its plane, or with null takes it away. */
+  setOutline(_mark: ToolMark | null): void {}
 
   /** Lets the camera respond to the mouse, or not, for the length of a drag that moves a shape. */
   setCameraEnabled(enabled: boolean): void {

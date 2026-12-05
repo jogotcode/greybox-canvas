@@ -1,12 +1,14 @@
 import * as THREE from 'three'
 import { beforeEach, expect, test } from 'vitest'
 import { solidsFor } from '../model/solids'
+import { presetById } from '../model/presets'
 import { emptyDocument } from '../model/types'
 import type { Shape, Vec2 } from '../model/types'
 import { makeShape, useLayoutStore } from '../state/layoutStore'
 import { attachEditing } from './editing'
 import type { EditingView, Readout } from './editing'
 import { geometryFor } from './geometry'
+import type { ToolMark } from './LevelView'
 import { pickHit } from './picking'
 import type { Ray } from './rays'
 
@@ -92,7 +94,7 @@ function makeView(cameraAt: [number, number, number], lookAt: [number, number, n
   camera.lookAt(...lookAt)
   camera.updateMatrixWorld()
   const raycaster = new THREE.Raycaster()
-  const log = { camera: [] as boolean[], onArrow: false }
+  const log = { camera: [] as boolean[], onArrow: false, marks: [] as (ToolMark | null)[] }
   const view: EditingView = {
     rayAt(x, y): Ray {
       raycaster.setFromCamera(new THREE.Vector2((x / WIDTH) * 2 - 1, 1 - (y / HEIGHT) * 2), camera)
@@ -111,6 +113,9 @@ function makeView(cameraAt: [number, number, number], lookAt: [number, number, n
     },
     arrowAt: () => log.onArrow,
     setHover() {},
+    setOutline(mark) {
+      log.marks.push(mark)
+    },
     setCameraEnabled(on) {
       log.camera.push(on)
     },
@@ -133,14 +138,25 @@ const SQUARE: Vec2[] = [
 
 let detach: (() => void) | null = null
 
-/** One selected 100 cm block at a position, the Select tool, and editing attached. */
-function setup(position: Vec2, extra: Partial<Shape> = {}) {
+/**
+ * One selected 100 cm block at a position, the Select tool, and editing attached. The camera
+ * looks down at the block from one side unless it is given a place to stand.
+ */
+function setup(
+  position: Vec2,
+  extra: Partial<Shape> = {},
+  camera?: { at: [number, number, number]; lookAt: [number, number, number] },
+) {
+  detach?.()
   store().loadDocument(emptyDocument())
   store().setTool('select')
   const id = store().addShape(makeShape({ position, footprint: SQUARE, height: 100, ...extra }))
   store().select([id])
   const el = new FakeCanvas()
-  const rig = makeView([position[0] + 30, 900, position[1] + 700], [position[0], 50, position[1]])
+  const rig = makeView(
+    camera?.at ?? [position[0] + 30, 900, position[1] + 700],
+    camera?.lookAt ?? [position[0], 50, position[1]],
+  )
   const readouts: (Readout | null)[] = []
   detach = attachEditing(
     el as unknown as HTMLCanvasElement,
@@ -156,6 +172,7 @@ const shapeOf = (id: string) => store().doc.shapes.find((sh) => sh.id === id)!
 beforeEach(() => {
   detach?.()
   detach = null
+  store().setSpaceHeld(false)
 })
 
 // --- A click is not a drag ---
@@ -331,4 +348,252 @@ test('a cancelled press is forgotten: a later stray release picks nothing', () =
   el.fire('pointercancel', { clientX: x, clientY: y })
   el.fire('pointerup', { clientX: x + 1, clientY: y })
   expect(store().selection).toEqual([])
+})
+
+// --- Placing shapes with the Shape tool ---
+
+/** Switches to the Shape tool with nothing selected; returns where a point of the ground is on the canvas. */
+const placing = (rig: ReturnType<typeof setup>) => {
+  store().setTool('shape')
+  store().select([])
+  return (x: number, y: number, height = 0) => rig.screen(x, height, y)
+}
+const added = () => store().doc.shapes.slice(1)
+const square100 = presetById('rectangle').generate(100, 100)
+
+test('with the Shape tool a click places the preset at the default size on the cell under the pointer', () => {
+  const rig = setup([50, 50])
+  const at = placing(rig)
+  const steps = store().past.length
+  const [x, y] = at(230, 170)
+  rig.el.fire('pointerdown', { clientX: x, clientY: y, buttons: 1 })
+  rig.el.fire('pointerup', { clientX: x, clientY: y })
+  expect(added()).toHaveLength(1)
+  const [placed] = added()
+  expect(placed.position).toEqual([250, 150])
+  expect(placed.footprint).toEqual(square100)
+  expect(placed.height).toBe(300)
+  expect(placed.name).toBe('Rectangle')
+  expect(store().selection).toEqual([placed.id])
+  expect(store().past.length).toBe(steps + 1)
+  expect(store().tool).toBe('shape')
+  expect(rig.log.camera).toEqual([false, true])
+})
+
+test('a click with a few pixels of hand movement, far from the floor, still places the default size', () => {
+  // From this far away three pixels cover more than one 10 cm cell.
+  const rig = setup([50, 50], {}, { at: [50, 9000, 8050], lookAt: [50, 50, 50] })
+  const at = placing(rig)
+  store().setGridSize(10)
+  const [x, y] = at(233, 174)
+  rig.el.fire('pointerdown', { clientX: x, clientY: y, buttons: 1 })
+  rig.el.fire('pointermove', { clientX: x + 3, clientY: y, buttons: 1 })
+  rig.el.fire('pointerup', { clientX: x + 3, clientY: y })
+  expect(added()[0].footprint).toEqual(square100)
+  expect(added()[0].position).toEqual([280, 220])
+})
+
+test('a drag draws the preset between the snapped ends, in one undo step', () => {
+  const rig = setup([50, 50])
+  const at = placing(rig)
+  const steps = store().past.length
+  const [x0, y0] = at(210, 90)
+  const [x1, y1] = at(490, 310)
+  rig.el.fire('pointerdown', { clientX: x0, clientY: y0, buttons: 1 })
+  rig.el.fire('pointermove', { clientX: x1, clientY: y1, buttons: 1 })
+  rig.el.fire('pointerup', { clientX: x1, clientY: y1 })
+  const [placed] = added()
+  expect(placed.position).toEqual([350, 200])
+  expect(placed.footprint).toEqual(presetById('rectangle').generate(300, 200))
+  expect(store().past.length).toBe(steps + 1)
+})
+
+test('nothing is in the layout until the release, and the mark shows what is being drawn', () => {
+  const rig = setup([50, 50])
+  const at = placing(rig)
+  const steps = store().past.length
+  const [x0, y0] = at(210, 90)
+  const [x1, y1] = at(490, 310)
+  rig.el.fire('pointerdown', { clientX: x0, clientY: y0, buttons: 1 })
+  rig.el.fire('pointermove', { clientX: x1, clientY: y1, buttons: 1 })
+  expect(added()).toHaveLength(0)
+  expect(store().past.length).toBe(steps)
+  expect(store().gestureActive).toBe(false)
+  expect(rig.log.marks.at(-1)).toEqual({
+    points: [[200, 100], [500, 100], [500, 300], [200, 300]],
+    height: 0,
+    drawing: true,
+  })
+  expect(rig.readouts.at(-1)?.text).toBe('300 x 200')
+  rig.el.fire('pointerup', { clientX: x1, clientY: y1 })
+  expect(rig.log.marks.at(-1)).toBeNull()
+  expect(rig.readouts.at(-1)).toBeNull()
+})
+
+test('Alt draws freely', () => {
+  const rig = setup([50, 50])
+  const at = placing(rig)
+  const [x0, y0] = at(210, 90)
+  const [x1, y1] = at(487, 312)
+  rig.el.fire('pointerdown', { clientX: x0, clientY: y0, buttons: 1 })
+  rig.el.fire('pointermove', { clientX: x1, clientY: y1, buttons: 1, altKey: true })
+  rig.el.fire('pointerup', { clientX: x1, clientY: y1, altKey: true })
+  const [placed] = added()
+  // The start was snapped to [200, 100]; the free end is where the pointer was, to a tenth.
+  expect(placed.position[0]).toBeCloseTo(343.5, 0)
+  expect(placed.position[1]).toBeCloseTo(206, 0)
+})
+
+test('a drag that covers less than a cell places the default size', () => {
+  const rig = setup([50, 50])
+  const at = placing(rig)
+  const [x0, y0] = at(210, 110)
+  const [x1, y1] = at(270, 160)
+  rig.el.fire('pointerdown', { clientX: x0, clientY: y0, buttons: 1 })
+  rig.el.fire('pointermove', { clientX: x1, clientY: y1, buttons: 1 })
+  rig.el.fire('pointerup', { clientX: x1, clientY: y1 })
+  expect(added()[0].position).toEqual([250, 150])
+  expect(added()[0].footprint).toEqual(square100)
+})
+
+test('before a press, a mark shows what a click would place', () => {
+  const rig = setup([50, 50])
+  const at = placing(rig)
+  const [x, y] = at(230, 170)
+  rig.el.fire('pointermove', { clientX: x, clientY: y, buttons: 0 })
+  expect(rig.log.marks.at(-1)).toEqual({
+    points: [[200, 100], [300, 100], [300, 200], [200, 200]],
+    height: 0,
+    drawing: false,
+  })
+})
+
+test('the mark goes when the tool is not the Shape tool, and when Space is held', () => {
+  const rig = setup([50, 50])
+  const at = placing(rig)
+  const [x, y] = at(230, 170)
+  store().setSpaceHeld(true)
+  rig.el.fire('pointermove', { clientX: x, clientY: y, buttons: 0 })
+  expect(rig.log.marks.at(-1)).toBeNull()
+  store().setSpaceHeld(false)
+  store().setTool('pen')
+  rig.el.fire('pointermove', { clientX: x, clientY: y, buttons: 0 })
+  expect(rig.log.marks.at(-1)).toBeNull()
+})
+
+test('the shape lands on the grid being worked on, even over another shape', () => {
+  const rig = setup([50, 50])
+  const at = placing(rig)
+  const gridId = store().addGrid({ name: 'Level 1', height: 300 })!
+  store().setActiveGrid(gridId)
+  const [x, y] = at(30, 40, 300) // straight above the block, on the plane 300 up
+  rig.el.fire('pointerdown', { clientX: x, clientY: y, buttons: 1 })
+  rig.el.fire('pointerup', { clientX: x, clientY: y })
+  const placed = store().doc.shapes.at(-1)!
+  expect(placed.position).toEqual([50, 50])
+  expect(placed.elevation).toBe(300)
+  expect(placed.grid).toBe(gridId)
+})
+
+test('with Space held a drag belongs to the camera and nothing is placed, even by a click', () => {
+  const rig = setup([50, 50])
+  const at = placing(rig)
+  store().setSpaceHeld(true)
+  const [x, y] = at(230, 170)
+  rig.el.fire('pointerdown', { clientX: x, clientY: y, buttons: 1 })
+  rig.el.fire('pointermove', { clientX: x + 80, clientY: y, buttons: 1 })
+  rig.el.fire('pointerup', { clientX: x + 80, clientY: y })
+  rig.el.fire('pointerdown', { clientX: x, clientY: y, buttons: 1 })
+  rig.el.fire('pointerup', { clientX: x, clientY: y })
+  expect(added()).toHaveLength(0)
+  expect(rig.log.camera).toEqual([])
+})
+
+test('with Select, Space and drag over a selected shape turns the camera and not the shape', () => {
+  const { id, el, x, y, log } = setup([50, 50])
+  store().setSpaceHeld(true)
+  el.fire('pointerdown', { clientX: x, clientY: y, buttons: 1 })
+  el.fire('pointermove', { clientX: x + 80, clientY: y, buttons: 1 })
+  el.fire('pointerup', { clientX: x + 80, clientY: y })
+  expect(shapeOf(id).position).toEqual([50, 50])
+  expect(log.camera).toEqual([])
+  expect(store().selection).toEqual([id])
+})
+
+test('a press where the pointer is above the horizon places nothing and does not turn the camera', () => {
+  const rig = setup([50, 50], {}, { at: [50, 100, 800], lookAt: [50, 100, 50] })
+  placing(rig)
+  rig.el.fire('pointerdown', { clientX: 500, clientY: 100, buttons: 1 })
+  rig.el.fire('pointermove', { clientX: 560, clientY: 120, buttons: 1 })
+  rig.el.fire('pointerup', { clientX: 560, clientY: 120 })
+  expect(added()).toHaveLength(0)
+  expect(rig.log.camera).toEqual([false, true])
+})
+
+test('a draw that wanders above the horizon keeps its last size', () => {
+  const rig = setup([50, 50], {}, { at: [250, 400, 1200], lookAt: [250, 0, 200] })
+  const at = placing(rig)
+  const [x0, y0] = at(210, 290)
+  const [x1, y1] = at(490, 110)
+  rig.el.fire('pointerdown', { clientX: x0, clientY: y0, buttons: 1 })
+  rig.el.fire('pointermove', { clientX: x1, clientY: y1, buttons: 1 })
+  rig.el.fire('pointermove', { clientX: x1, clientY: 2, buttons: 1 })
+  rig.el.fire('pointerup', { clientX: x1, clientY: 2 })
+  expect(added()[0].footprint).toEqual(presetById('rectangle').generate(300, 200))
+})
+
+test('a draw whose button is seen to be up places nothing', () => {
+  const rig = setup([50, 50])
+  const at = placing(rig)
+  const [x0, y0] = at(210, 90)
+  const [x1, y1] = at(490, 310)
+  rig.el.fire('pointerdown', { clientX: x0, clientY: y0, buttons: 1 })
+  rig.el.fire('pointermove', { clientX: x1, clientY: y1, buttons: 1 })
+  rig.el.fire('pointermove', { clientX: x1, clientY: y1, buttons: 0 })
+  rig.el.fire('pointerup', { clientX: x1, clientY: y1 })
+  expect(added()).toHaveLength(0)
+  expect(rig.log.marks.at(-1)).toBeNull()
+  expect(rig.log.camera).toEqual([false, true])
+})
+
+test('pressing another button during a draw abandons it', () => {
+  const rig = setup([50, 50])
+  const at = placing(rig)
+  const [x0, y0] = at(210, 90)
+  const [x1, y1] = at(490, 310)
+  rig.el.fire('pointerdown', { clientX: x0, clientY: y0, buttons: 1 })
+  rig.el.fire('pointermove', { clientX: x1, clientY: y1, buttons: 1 })
+  rig.el.fire('pointermove', { clientX: x1, clientY: y1, buttons: 3 })
+  rig.el.fire('pointerup', { clientX: x1, clientY: y1 })
+  expect(added()).toHaveLength(0)
+  expect(rig.log.camera).toEqual([false, true])
+})
+
+test('the window losing focus, or the view going away, mid-draw places nothing', () => {
+  for (const interrupt of ['blur', 'unmount']) {
+    const rig = setup([50, 50])
+    const at = placing(rig)
+    const [x0, y0] = at(210, 90)
+    const [x1, y1] = at(490, 310)
+    rig.el.fire('pointerdown', { clientX: x0, clientY: y0, buttons: 1 })
+    rig.el.fire('pointermove', { clientX: x1, clientY: y1, buttons: 1 })
+    if (interrupt === 'blur') rig.el.window.fire('blur')
+    else {
+      detach?.()
+      detach = null
+    }
+    expect(added()).toHaveLength(0)
+    expect(rig.log.camera).toEqual([false, true])
+    expect(rig.el.captured.size).toBe(0)
+  }
+})
+
+test('with the Pen a click in 3D places nothing', () => {
+  const rig = setup([50, 50])
+  const at = placing(rig)
+  store().setTool('pen')
+  const [x, y] = at(230, 170)
+  rig.el.fire('pointerdown', { clientX: x, clientY: y, buttons: 1 })
+  rig.el.fire('pointerup', { clientX: x, clientY: y })
+  expect(added()).toHaveLength(0)
 })
