@@ -121,7 +121,7 @@ export default function View3D() {
         )}
         <button
           type="button"
-          title="Close the 3D view (3)"
+          title={docked ? 'Close the 3D view (3)' : 'Close the 3D view'}
           aria-label="Close the 3D view"
           onClick={() => store().setView3d('closed')}
         >

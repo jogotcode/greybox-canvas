@@ -132,14 +132,17 @@ export class LevelView {
   /** Call when the space the canvas is shown in changes size. */
   resize(width: number, height: number): void {
     if (this.disposed || width <= 0 || height <= 0) return
-    this.renderer.setPixelRatio(Math.min(this.win.devicePixelRatio || 1, 2))
+    const ratio = Math.min(this.win.devicePixelRatio || 1, 2)
+    if (ratio !== this.renderer.getPixelRatio()) this.renderer.setPixelRatio(ratio)
     this.renderer.setSize(width, height, false)
     this.camera.aspect = width / height
     this.camera.updateProjectionMatrix()
     const first = !this.sized
     this.sized = true
     if (first && !this.framed) this.frameAll()
-    this.requestRender()
+    // Changing the size wipes the picture. Draw again at once, before the browser paints, or
+    // the view would flash blank all the while a divider or a window is being dragged.
+    this.render()
   }
 
   /** Puts the whole level back in view, from above and to one side. */

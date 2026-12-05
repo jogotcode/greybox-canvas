@@ -35,8 +35,11 @@ void main() {
   vec3 normal = normalize(vWorldNormal);
   vec3 facing = abs(normal);
   vec2 coord;
+  // The small allowance settles the tie on a face turned exactly 45 degrees, where the two
+  // sideways parts of its direction are equal and rounding could otherwise pick differently
+  // from one pixel to the next.
   if (facing.y >= facing.x && facing.y >= facing.z) coord = vWorldPosition.xz;
-  else if (facing.x >= facing.z) coord = vWorldPosition.zy;
+  else if (facing.x >= facing.z - 0.001) coord = vWorldPosition.zy;
   else coord = vWorldPosition.xy;
 
   float major = gridLines(coord, 100.0, 1.4);
@@ -44,8 +47,10 @@ void main() {
 
   // One fixed light from above and to one side, plus an even fill, so tops, walls and edges
   // read apart without any light being set up by the user.
+  // Faces turned away from the light keep getting darker the further they turn, so two walls
+  // meeting at a corner differ on the shadow side as well as the lit one.
   vec3 light = normalize(vec3(0.45, 0.8, 0.35));
-  float shade = 0.58 + 0.42 * max(dot(normal, light), 0.0);
+  float shade = 0.45 + 0.55 * (0.5 + 0.5 * dot(normal, light));
   vec3 face = uColor * shade;
   vec3 ink = mix(face, vec3(0.05, 0.08, 0.12), 0.6);
   gl_FragColor = vec4(mix(face, ink, max(major, minor * 0.45)), 1.0);
@@ -69,5 +74,10 @@ export function createGridMaterial(color: string): THREE.ShaderMaterial {
     uniforms: { uColor: { value: new THREE.Vector3(...hexToRgb(color)) } },
     vertexShader,
     fragmentShader,
+    // Faces sit a hair behind lines drawn in the same plane, the ground grid and the outline of
+    // a selected shape, so those lines show cleanly instead of flickering through the face.
+    polygonOffset: true,
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 1,
   })
 }

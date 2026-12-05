@@ -1,6 +1,7 @@
 import { Suspense, lazy } from 'react'
 import { useLayoutStore } from '../state/layoutStore'
 import { splitAt } from '../state/view3dPrefs'
+import { View3DBoundary } from './View3DBoundary'
 
 // three.js and everything that draws with it are in this one lazily loaded piece, so the 2D
 // editor starts exactly as fast as before and pays nothing while the 3D view is closed.
@@ -53,9 +54,11 @@ export function View3DDock({ stacked, area }: View3DDockProps) {
         onMouseDown={startDrag}
       />
       <div className="view3d-dock" style={{ flexBasis: `${split * 100}%` }}>
-        <Suspense fallback={<p className="view3d-note">Loading the 3D view…</p>}>
-          <View3D />
-        </Suspense>
+        <View3DBoundary>
+          <Suspense fallback={<p className="view3d-note">Loading the 3D view…</p>}>
+            <View3D />
+          </Suspense>
+        </View3DBoundary>
       </div>
     </>
   )

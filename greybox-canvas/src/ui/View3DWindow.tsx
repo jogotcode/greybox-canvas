@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useLayoutStore } from '../state/layoutStore'
+import { View3DBoundary } from './View3DBoundary'
 
 const View3D = lazy(() => import('../view3d/View3D'))
 
@@ -50,15 +51,26 @@ export function View3DWindow() {
         store().frameAll()
       }
     }
-    const closeWithMain = () => popup.close()
+    // The main window going away takes the other with it. That is not the user closing the 3D
+    // view, so it must not be remembered as closed: after a reload the view comes back docked.
+    const closeWithMain = () => {
+      closedFromHere = true
+      popup.close()
+    }
     popup.addEventListener('pagehide', onWindowGone)
     popup.addEventListener('keydown', onKey)
     window.addEventListener('pagehide', closeWithMain)
+    // Not every browser reports a closed window with an event, so it is also looked at.
+    const watch = window.setInterval(() => {
+      if (popup.closed) onWindowGone()
+    }, 500)
+    popup.focus()
     // Show the view once this effect has finished setting the window up.
     queueMicrotask(() => setHost(root))
 
     return () => {
       closedFromHere = true
+      window.clearInterval(watch)
       window.removeEventListener('pagehide', closeWithMain)
       popup.removeEventListener('pagehide', onWindowGone)
       popup.removeEventListener('keydown', onKey)
@@ -69,9 +81,11 @@ export function View3DWindow() {
 
   if (mode !== 'popped' || !host) return null
   return createPortal(
-    <Suspense fallback={<p className="view3d-note">Loading the 3D view…</p>}>
-      <View3D />
-    </Suspense>,
+    <View3DBoundary>
+      <Suspense fallback={<p className="view3d-note">Loading the 3D view…</p>}>
+        <View3D />
+      </Suspense>
+    </View3DBoundary>,
     host,
   )
 }
