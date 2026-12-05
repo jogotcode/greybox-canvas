@@ -32,6 +32,7 @@ static build in `dist/`.
 | 3 | Opens and closes the 3D view. |
 | F | With the pointer over the 3D view, puts the whole level back in view. |
 | Right-click empty canvas or a room's floor | Opens the shape menu at the pointer. |
+| Space (held) | Gives a left-drag back to the view: it pans the 2D canvas and turns the 3D camera. |
 | Alt (held) | Turns grid snapping off for the current drag or click. Free values still land on 0.1 cm. |
 | Backspace or Ctrl+Z (Pen) | Removes the last point placed. |
 | Space + drag, or middle-drag | Pan. |
@@ -173,8 +174,8 @@ can also pick shapes in it and move them.
 
 ### Selecting and moving in 3D
 
-The tool in the toolbar is shared by both views, and only **Select** edits in 3D. With any other
-tool the 3D view is for looking, and a click on a shape says so.
+The tool in the toolbar is shared by both views. **Select** and the **Shape tool** work in 3D.
+With the Pen or Edit Points the 3D view is for looking, and a click on a shape says so.
 
 - **Click** a shape to select it. If it is on another grid, the editor switches to that grid.
   **Shift-click** adds a shape or takes it out. A click on empty space clears the selection.
@@ -186,8 +187,28 @@ tool the 3D view is for looking, and a click on a shape says so.
   The lowest shape lands a whole number of cells above its grid, Alt moves freely, and a label
   by the arrow says how high it is. Anything built on top follows.
 - Delete, the arrow keys, Ctrl+D and undo act on the selection whichever view the pointer is in.
-- In the pop-out window those keys work too, with V, T, Escape, Page Up, Page Down and F. L, G
-  and 3 do nothing there, nor do R, P and A.
+- In the pop-out window those keys work too, with V, R, T, Escape, Space, Page Up, Page Down and
+  F. L, G and 3 do nothing there, nor do P and A.
+
+### Placing shapes in 3D
+
+Press **R**, or pick a shape from the **shape button** in the 3D view's header, which lists the
+same presets as the toolbar.
+
+- A faint outline on the ground follows the pointer and shows what a click would place.
+- **Click** to place the preset at 100 x 100 cm on the cell under the pointer. **Drag** to draw
+  it to size; an outline and a size readout show what you will get. Both ends snap to the cell
+  size, and Alt draws at any size. It is the same arithmetic as the 2D Shape tool, so the same
+  click or drag gives the same shape in either view.
+- The shape always lands on **the grid being worked on**, where the pointer meets that grid's
+  plane, even if another shape is standing in front. To build on top of a shape, select it and
+  press T first. It is 300 cm tall, and it is selected once placed.
+- Nothing is added until you let go, and the whole placement is one undo step. Pressing another
+  mouse button while drawing backs out of it.
+- While the Shape tool is active a left-drag draws, so **hold Space and drag to turn the
+  camera**. Right-drag still pans and the wheel still zooms. Space and drag turns the camera
+  with the Select tool too, even over a selected shape.
+- Escape goes back to Select.
 
 The 3D view uses [three.js](https://threejs.org/). It is loaded the first time the view is
 opened, so the 2D editor starts as fast as it did without it.
@@ -292,7 +313,7 @@ new one if you want to keep it.
 - `src/canvas/` holds the Konva stage and one component per tool.
 - `src/ui/` holds the toolbar, shape menu, inspector, Labels pop-out, file menu and status bar.
 - `src/view3d/` holds everything that uses three.js: the geometry of a solid part, the grid
-  material, and the level view. Nothing outside it imports it except through a lazy import.
+  material, the level view, and the pointer handling for editing in it (`editing.ts`). Nothing outside it imports it except through a lazy import.
   `src/model/solids.ts` turns a layout into the solid parts it draws, with no three.js in it.
 
 One rule holds for every shape in a layout: it agrees with the label it wears, and if it is a
@@ -318,8 +339,11 @@ would break it, so no tool can.
 - A room's floor and ceiling cannot be edited on their own yet, and shapes cannot have holes cut
   in them. Those come after grid layers.
 - New shapes are always plain blocks. A label is given after placing.
-- In the 3D view shapes can be selected, moved and lifted, but not yet placed, resized, rotated,
+- In the 3D view shapes can be placed, selected, moved and lifted, but not yet resized, rotated,
   drawn with the Pen or reshaped with Edit Points. Those are its next steps.
+- A shape placed in 3D gets the default height. Its height cannot be dragged out yet.
+- A shape cannot be placed on top of another by clicking it in 3D. Select the shape below and
+  press T first, then place.
 - A shape cannot be dragged from one grid to another in 3D. The Grid dropdown does that.
 - The 3D view shows a resize or a rotate made with the handles only when the handle is released.
 - No doorways or Unreal plugin yet. Those are later features.
