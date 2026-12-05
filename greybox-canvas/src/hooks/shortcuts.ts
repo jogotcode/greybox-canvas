@@ -76,6 +76,38 @@ export function handleSpaceKey(e: {
   store.setSpaceHeld(true)
 }
 
+/** A window of the app, as far as Space cares: whether its document has the keyboard. */
+interface AppWindow {
+  document: { hasFocus(): boolean }
+}
+
+/** The windows the app is shown in: the main one, and the 3D view's own while it is open. */
+const appWindows = new Set<AppWindow>()
+
+/** Counts a window as part of the app until the function it returns is called. */
+export function addAppWindow(win: AppWindow): () => void {
+  appWindows.add(win)
+  return () => {
+    appWindows.delete(win)
+  }
+}
+
+/** How long after a window loses the keyboard to look where it went, in milliseconds. */
+const BLUR_GRACE = 250
+
+/**
+ * Call when a window of the app loses the keyboard. A key let go while no window of the app
+ * has it is never heard, so Space is let go then, unless the keyboard went to the app's other
+ * window. That is what a click from one window into the other does, and the press that made
+ * the click must still find Space held: so the windows are looked at a moment later, not now.
+ */
+export function handleAppBlur(): void {
+  setTimeout(() => {
+    for (const win of appWindows) if (win.document.hasFocus()) return
+    useLayoutStore.getState().setSpaceHeld(false)
+  }, BLUR_GRACE)
+}
+
 /** Keys that mean something only in the main window and do nothing in the 3D view's own. */
 const NOT_IN_POP_OUT = new Set(['l', 'g', '3', 'p', 'a'])
 

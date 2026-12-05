@@ -1,6 +1,13 @@
-import { beforeEach, expect, test } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 import { makeShape, useLayoutStore } from '../state/layoutStore'
-import { handlePopOutShortcut, handleShortcut, handleSpaceKey, keyIsForCanvas } from './shortcuts'
+import {
+  addAppWindow,
+  handleAppBlur,
+  handlePopOutShortcut,
+  handleShortcut,
+  handleSpaceKey,
+  keyIsForCanvas,
+} from './shortcuts'
 import type { ShortcutEvent } from './shortcuts'
 
 const s = () => useLayoutStore.getState()
@@ -418,4 +425,60 @@ test('R picks the Shape tool in the pop-out window', () => {
   popOut('r')
   expect(s().tool).toBe('shape')
   s().setView3d('closed')
+})
+
+// --- Space and the app's two windows ---
+
+/** A window of the app, as far as Space cares: whether its document has the keyboard. */
+const appWindow = (focused: boolean) => ({ document: { hasFocus: () => focused } })
+
+test('clicking from one window of the app into the other keeps Space held', () => {
+  vi.useFakeTimers()
+  const main = appWindow(false)
+  const popOut = appWindow(true)
+  const removeMain = addAppWindow(main)
+  const removePopOut = addAppWindow(popOut)
+  space('keydown')
+  // The main window loses the keyboard because the press went to the pop-out.
+  handleAppBlur()
+  vi.runAllTimers()
+  expect(s().spaceHeld).toBe(true)
+  removeMain()
+  removePopOut()
+  vi.useRealTimers()
+})
+
+test('a press in the other window right after the blur still finds Space held', () => {
+  vi.useFakeTimers()
+  const removeMain = addAppWindow(appWindow(false))
+  space('keydown')
+  handleAppBlur()
+  // Before any window has been looked at, Space is still held.
+  expect(s().spaceHeld).toBe(true)
+  removeMain()
+  vi.useRealTimers()
+})
+
+test('leaving the app altogether lets Space go', () => {
+  vi.useFakeTimers()
+  const removeMain = addAppWindow(appWindow(false))
+  const removePopOut = addAppWindow(appWindow(false))
+  space('keydown')
+  handleAppBlur()
+  vi.runAllTimers()
+  expect(s().spaceHeld).toBe(false)
+  removeMain()
+  removePopOut()
+  vi.useRealTimers()
+})
+
+test('a window taken away no longer counts as the app', () => {
+  vi.useFakeTimers()
+  const removePopOut = addAppWindow(appWindow(true))
+  removePopOut()
+  space('keydown')
+  handleAppBlur()
+  vi.runAllTimers()
+  expect(s().spaceHeld).toBe(false)
+  vi.useRealTimers()
 })

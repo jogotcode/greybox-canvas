@@ -2,7 +2,7 @@ import Konva from 'konva'
 import type { KonvaEventObject } from 'konva/lib/Node'
 import { useEffect, useRef, useState } from 'react'
 import { Layer, Stage } from 'react-konva'
-import { handleSpaceKey } from '../hooks/shortcuts'
+import { addAppWindow, handleAppBlur, handleSpaceKey } from '../hooks/shortcuts'
 import { toLocal } from '../model/geometry'
 import { activeGrid, activeShapes, dimmedShapes } from '../model/grids'
 import { drawOrder, pointInPolygon, roomInner } from '../model/room'
@@ -68,11 +68,13 @@ export function Canvas() {
   useEffect(() => {
     const onDown = (e: KeyboardEvent) => handleSpaceKey(e)
     const onUp = (e: KeyboardEvent) => handleSpaceKey(e)
-    const onBlur = () => useLayoutStore.getState().setSpaceHeld(false)
+    const onBlur = () => handleAppBlur()
+    const removeWindow = addAppWindow(window)
     window.addEventListener('keydown', onDown)
     window.addEventListener('keyup', onUp)
     window.addEventListener('blur', onBlur)
     return () => {
+      removeWindow()
       window.removeEventListener('keydown', onDown)
       window.removeEventListener('keyup', onUp)
       window.removeEventListener('blur', onBlur)

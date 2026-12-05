@@ -1,6 +1,11 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { handlePopOutShortcut, handleSpaceKey } from '../hooks/shortcuts'
+import {
+  addAppWindow,
+  handleAppBlur,
+  handlePopOutShortcut,
+  handleSpaceKey,
+} from '../hooks/shortcuts'
 import { useLayoutStore } from '../state/layoutStore'
 import { View3DBoundary } from './View3DBoundary'
 
@@ -65,10 +70,12 @@ export function View3DWindow() {
       if (event.key === 'Alt') event.preventDefault()
     }
     // A key or button let go while this window is not the one in front is never heard here.
+    // Space is let go too, unless the keyboard went to the main window (handleAppBlur).
     const onBlur = () => {
       pointerDown = false
-      store().setSpaceHeld(false)
+      handleAppBlur()
     }
+    const removeWindow = addAppWindow(popup)
     // The main window going away takes the other with it. That is not the user closing the 3D
     // view, so it must not be remembered as closed: after a reload the view comes back docked.
     const closeWithMain = () => {
@@ -98,6 +105,7 @@ export function View3DWindow() {
       popup.removeEventListener('keydown', onKey)
       popup.removeEventListener('keyup', onKeyUp)
       popup.removeEventListener('blur', onBlur)
+      removeWindow()
       store().setSpaceHeld(false)
       popup.removeEventListener('mousedown', onMouseDown, true)
       popup.removeEventListener('mouseup', onMouseUp, true)
