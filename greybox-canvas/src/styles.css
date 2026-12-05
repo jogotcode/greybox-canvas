@@ -689,13 +689,17 @@ select:focus-visible {
   position: relative;
 }
 
+/* The docked panel can be narrow, so the header's controls wrap onto a second row rather than
+   run out of the panel. */
 .view3d-head {
   align-items: center;
   background: var(--chrome);
   border-bottom: 1px solid var(--chrome-border);
   display: flex;
   flex: none;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  min-width: 0;
   padding: 4px 8px;
 }
 
@@ -718,6 +722,14 @@ select:focus-visible {
 
 .view3d-head button:hover {
   border-color: var(--accent);
+}
+
+/* The chosen shape's name can be long ("Right triangle"); it is cut short rather than widen
+   the header. */
+.view3d-head .view3d-shape {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .view3d-head button[aria-pressed='true'] {
