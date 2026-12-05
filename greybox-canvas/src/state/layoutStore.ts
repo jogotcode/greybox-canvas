@@ -177,6 +177,14 @@ export interface LayoutState {
    */
   buildOnTop(shapeId: string): string | null
   /**
+   * What a click in the 3D view does. A shape is selected; if it is on another grid, that grid
+   * is switched to first. With "additive" (Shift) a shape of the active grid is added to the
+   * selection or taken out. Null, empty space, clears the selection, or with Shift leaves it.
+   * Only the Select tool picks; with another tool a click on a shape says so and does nothing.
+   * With a menu open, the click only closes the menu.
+   */
+  pick3d(shapeId: string | null, additive: boolean): void
+  /**
    * Leaves the active relative grid for the grid its shape is on, and selects that shape, so
    * its properties, where the relative grid is managed, are what the panel shows next. Does
    * nothing on a plain grid.
@@ -426,9 +434,23 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         if (!opts?.transient) get().showMessage(problem)
         return false
       }
-      // A drag in progress changes neither a height nor an elevation, so it is applied as it is.
+      // A drag in progress. Most drags only move things sideways or reshape them. The lift
+      // arrow of the 3D view changes an elevation, and that moves the shape's top, so its
+      // relative grid and whatever stands on it are brought along at every step of the drag.
       if (opts?.transient) {
-        applyPatches(patches)
+        const lifts = Object.values(patches).some(
+          (patch) => 'elevation' in patch || 'height' in patch,
+        )
+        if (!lifts) {
+          applyPatches(patches)
+          return true
+        }
+        set({
+          doc: settleTopGrids({
+            ...doc,
+            shapes: doc.shapes.map((sh) => (patches[sh.id] ? { ...sh, ...patches[sh.id] } : sh)),
+          }).doc,
+        })
         return true
       }
       // An edit that leaves every value as it was is not worth an undo step.
@@ -705,6 +727,42 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       return commit(withActiveGrid({ ...doc, grids: [...grids, def] }, def.id), [])
         ? def.id
         : null
+    },
+
+    pick3d: (shapeId, additive) => {
+      const state = get()
+      if (state.labelMenuOpen || state.gridMenuOpen) {
+        set({ labelMenuOpen: false, gridMenuOpen: false })
+        return
+      }
+      if (state.tool !== 'select') {
+        if (shapeId !== null) {
+          state.showMessage('Switch to the Select tool (V) to pick things in 3D.')
+        }
+        return
+      }
+      if (state.gestureActive) return
+      if (shapeId === null) {
+        if (!additive) state.select([])
+        return
+      }
+      const shape = state.doc.shapes.find((sh) => sh.id === shapeId)
+      if (!shape) return
+      // Only shapes of the grid being worked on can be selected, so a shape of another grid
+      // brings its grid with it, and the 2D canvas follows.
+      if (gridIdOf(shape) !== activeGrid(state.doc).id) {
+        state.setActiveGrid(gridIdOf(shape))
+        get().select([shapeId])
+        return
+      }
+      if (!additive) {
+        state.select([shapeId])
+        return
+      }
+      const current = state.selection
+      state.select(
+        current.includes(shapeId) ? current.filter((id) => id !== shapeId) : [...current, shapeId],
+      )
     },
 
     backToSupport: () => {

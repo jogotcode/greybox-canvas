@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from 'vitest'
 import { makeShape, useLayoutStore } from '../state/layoutStore'
-import { handleShortcut, keyIsForCanvas } from './shortcuts'
+import { handlePopOutShortcut, handleShortcut, keyIsForCanvas } from './shortcuts'
 import type { ShortcutEvent } from './shortcuts'
 
 const s = () => useLayoutStore.getState()
@@ -337,4 +337,54 @@ test('3 and F do nothing while a pop-out menu is open', () => {
   expect(s().view3d).toBe('closed')
   expect(s().frameToken).toBe(token)
   s().setPointerIn3d(false)
+})
+
+// --- The pop-out window's keys ---
+
+const popOut = (k: string, extra: Partial<ShortcutEvent> = {}) =>
+  handlePopOutShortcut(key(k, extra), { pointerDown: false })
+
+test("the pop-out window's keys act on the selection", () => {
+  const id = s().addShape(sq())
+  popOut('ArrowRight')
+  expect(s().doc.shapes[0].position).toEqual([200, 100])
+  popOut('z', { ctrlKey: true })
+  expect(s().doc.shapes[0].position).toEqual([100, 100])
+  s().setTool('pen')
+  popOut('v')
+  expect(s().tool).toBe('select')
+  const token = s().cancelToken
+  popOut('Escape')
+  expect(s().cancelToken).toBe(token + 1)
+  s().select([id])
+  popOut('t')
+  expect((s().doc.grids ?? []).some((g) => g.on === id)).toBe(true)
+  s().setActiveGrid('ground')
+  s().select([id])
+  popOut('Delete')
+  expect(s().doc.shapes).toHaveLength(0)
+})
+
+test('F frames the level from the pop-out window', () => {
+  s().setPointerIn3d(false)
+  const token = s().frameToken
+  popOut('f')
+  expect(s().frameToken).toBe(token + 1)
+})
+
+test('the pop-out window ignores keys that belong to the main window', () => {
+  s().addShape(sq())
+  s().setView3d('popped')
+  for (const k of ['l', 'g', '3', 'r', 'p', 'a']) popOut(k)
+  expect(s().labelMenuOpen).toBe(false)
+  expect(s().gridMenuOpen).toBe(false)
+  expect(s().view3d).toBe('popped')
+  expect(s().tool).toBe('select')
+  s().setView3d('closed')
+})
+
+test('the pop-out window ignores keys during a drag', () => {
+  const token = s().frameToken
+  handlePopOutShortcut(key('f'), { pointerDown: true })
+  expect(s().frameToken).toBe(token)
 })

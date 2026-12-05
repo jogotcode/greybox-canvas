@@ -52,6 +52,28 @@ export function keyIsForCanvas(e: { target: unknown }): boolean {
   return !store.labelMenuOpen && !store.gridMenuOpen
 }
 
+/** Keys that mean something only in the main window and do nothing in the 3D view's own. */
+const NOT_IN_POP_OUT = new Set(['l', 'g', '3', 'r', 'p', 'a'])
+
+/**
+ * Acts on one key press in the 3D view's own window. Most keys do what they do in the main
+ * window, since they act on the selection, which the two windows share. Left out are L and G,
+ * which would open a menu in the main window where the user may not be looking; 3, which would
+ * close the window being worked in; and R, P and A, which pick tools the 3D view cannot use
+ * yet. F frames the level without the pointer having to be anywhere in particular.
+ */
+export function handlePopOutShortcut(e: ShortcutEvent, ctx: ShortcutContext): void {
+  const key = e.key.toLowerCase()
+  const plain = !e.ctrlKey && !e.metaKey && !e.altKey
+  if (plain && NOT_IN_POP_OUT.has(key)) return
+  if (plain && key === 'f') {
+    const store = useLayoutStore.getState()
+    if (!ctx.pointerDown && !store.gestureActive) store.frameAll()
+    return
+  }
+  handleShortcut(e, ctx)
+}
+
 /**
  * Acts on one key press. Shortcuts are ignored while typing in a text field and for the whole of
  * a mouse drag, so a key pressed mid-drag can never leave a shape half moved or undo the wrong step.

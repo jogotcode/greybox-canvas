@@ -1259,3 +1259,142 @@ test('frameAll bumps the token', () => {
   s().frameAll()
   expect(s().frameToken).toBe(token + 1)
 })
+
+// --- Selecting and moving in 3D ---
+
+test('lifting a shape during a drag carries its relative grid', () => {
+  const { support, top, onTop } = stack()
+  s().beginGesture()
+  s().updateShapes({ [support]: { elevation: 200 } }, { transient: true })
+  expect(s().gestureActive).toBe(true)
+  expect(gridNamed(top).height).toBe(300)
+  expect(shapeById(onTop).elevation).toBe(300)
+  s().endGesture()
+})
+
+test('ending the lift keeps it as one undo step', () => {
+  const { support, top, onTop } = stack()
+  const steps = s().past.length
+  s().beginGesture()
+  s().updateShapes({ [support]: { elevation: 100 } }, { transient: true })
+  s().updateShapes({ [support]: { elevation: 200 } }, { transient: true })
+  s().endGesture()
+  expect(s().past.length).toBe(steps + 1)
+  expect(gridNamed(top).height).toBe(300)
+  s().undo()
+  expect(shapeById(support).elevation).toBe(0)
+  expect(gridNamed(top).height).toBe(100)
+  expect(shapeById(onTop).elevation).toBe(100)
+})
+
+test('cancelling the lift puts the whole stack back', () => {
+  const { support, top, onTop } = stack()
+  s().beginGesture()
+  s().updateShapes({ [support]: { elevation: 200 } }, { transient: true })
+  s().cancelGesture()
+  expect(shapeById(support).elevation).toBe(0)
+  expect(gridNamed(top).height).toBe(100)
+  expect(shapeById(onTop).elevation).toBe(100)
+})
+
+test('a lift that returns to where it began leaves no undo step', () => {
+  const { support, top } = stack()
+  const steps = s().past.length
+  s().beginGesture()
+  s().updateShapes({ [support]: { elevation: 200 } }, { transient: true })
+  s().updateShapes({ [support]: { elevation: 0 } }, { transient: true })
+  s().endGesture()
+  expect(s().past.length).toBe(steps)
+  expect(gridNamed(top).height).toBe(100)
+})
+
+test('a sideways drag does not disturb relative grids', () => {
+  const { support } = stack()
+  const before = s().doc.grids
+  s().beginGesture()
+  s().updateShapes({ [support]: { position: [300, 0] } }, { transient: true })
+  expect(s().doc.grids).toBe(before)
+  s().endGesture()
+})
+
+const withSelectTool = () => s().setTool('select')
+
+test('pick3d selects a shape on the active grid', () => {
+  withSelectTool()
+  const a = s().addShape(sq())
+  s().select([])
+  s().pick3d(a, false)
+  expect(s().selection).toEqual([a])
+})
+
+test('pick3d on a shape of another grid switches grid first', () => {
+  withSelectTool()
+  const ground = s().addShape(sq())
+  s().addGrid(LEVEL1)
+  s().pick3d(ground, false)
+  expect(active()).toBe('ground')
+  expect(s().selection).toEqual([ground])
+})
+
+test('pick3d with Shift adds and removes on the active grid', () => {
+  withSelectTool()
+  const a = s().addShape(sq())
+  const b = s().addShape(sq())
+  s().pick3d(a, false)
+  s().pick3d(b, true)
+  expect(s().selection).toEqual([a, b])
+  s().pick3d(a, true)
+  expect(s().selection).toEqual([b])
+})
+
+test('pick3d with Shift on a shape of another grid replaces the selection', () => {
+  withSelectTool()
+  const ground = s().addShape(sq())
+  const level = s().addGrid(LEVEL1)!
+  const upper = s().addShape(sq())
+  expect(s().selection).toEqual([upper])
+  s().pick3d(ground, true)
+  expect(active()).toBe('ground')
+  expect(s().selection).toEqual([ground])
+  expect(level).toBeDefined()
+})
+
+test('pick3d on empty space clears; with Shift it keeps', () => {
+  withSelectTool()
+  const a = s().addShape(sq())
+  s().pick3d(null, true)
+  expect(s().selection).toEqual([a])
+  s().pick3d(null, false)
+  expect(s().selection).toEqual([])
+})
+
+test('pick3d does nothing but say so with another tool active', () => {
+  const ground = s().addShape(sq())
+  const level = s().addGrid(LEVEL1)!
+  s().setTool('pen')
+  s().setPenPoints([[0, 0]])
+  s().pick3d(ground, false)
+  expect(active()).toBe(level)
+  expect(s().selection).toEqual([])
+  expect(s().penPoints).toEqual([[0, 0]])
+  expect(s().message).toBe('Switch to the Select tool (V) to pick things in 3D.')
+  s().showMessage('untouched')
+  s().pick3d(null, false)
+  expect(s().message).toBe('untouched')
+  withSelectTool()
+})
+
+test('pick3d with a menu open closes the menu and nothing else', () => {
+  withSelectTool()
+  const a = s().addShape(sq())
+  const b = s().addShape(sq())
+  s().select([a])
+  s().openGridMenu()
+  s().pick3d(b, false)
+  expect(s().gridMenuOpen).toBe(false)
+  expect(s().selection).toEqual([a])
+  s().openLabelMenu()
+  s().pick3d(b, false)
+  expect(s().labelMenuOpen).toBe(false)
+  expect(s().selection).toEqual([a])
+})
