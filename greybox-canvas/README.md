@@ -146,8 +146,8 @@ the shape, named after it ("Top of Crate"), and switches to it, so the next shap
 
 ## 3D view
 
-The **3D** button in the toolbar, or the 3 key, shows the level in 3D. It only looks: nothing
-can be selected or moved in it yet.
+The **3D** button in the toolbar, or the 3 key, shows the level in 3D. With the Select tool you
+can also pick shapes in it and move them.
 
 - It opens **docked**, beside the 2D canvas, with a divider you can drag. In a narrow window it
   sits below the canvas instead.
@@ -170,6 +170,24 @@ can be selected or moved in it yet.
   Shapes selected in the 2D editor are outlined.
 - Whether it was open, the divider's position and the Ceilings box are remembered in the
   browser, not in the layout file.
+
+### Selecting and moving in 3D
+
+The tool in the toolbar is shared by both views, and only **Select** edits in 3D. With any other
+tool the 3D view is for looking, and a click on a shape says so.
+
+- **Click** a shape to select it. If it is on another grid, the editor switches to that grid.
+  **Shift-click** adds a shape or takes it out. A click on empty space clears the selection.
+- **To move a shape, click it first, then drag it.** Dragging anything that is not selected, or
+  empty space, turns the camera. That is what stops you moving things by accident while looking
+  around.
+- A sideways move snaps exactly as it does in 2D, and Alt moves freely. It is one undo step.
+- An **upright arrow** stands over the selection. Drag it to raise or lower everything selected.
+  The lowest shape lands a whole number of cells above its grid, Alt moves freely, and a label
+  by the arrow says how high it is. Anything built on top follows.
+- Delete, the arrow keys, Ctrl+D and undo act on the selection whichever view the pointer is in.
+- In the pop-out window those keys work too, with V, T, Escape, Page Up, Page Down and F. L, G
+  and 3 do nothing there, nor do R, P and A.
 
 The 3D view uses [three.js](https://threejs.org/). It is loaded the first time the view is
 opened, so the 2D editor starts as fast as it did without it.
@@ -300,6 +318,8 @@ would break it, so no tool can.
 - A room's floor and ceiling cannot be edited on their own yet, and shapes cannot have holes cut
   in them. Those come after grid layers.
 - New shapes are always plain blocks. A label is given after placing.
-- Nothing can be selected or moved in the 3D view yet. That is its next step.
+- In the 3D view shapes can be selected, moved and lifted, but not yet placed, resized, rotated,
+  drawn with the Pen or reshaped with Edit Points. Those are its next steps.
+- A shape cannot be dragged from one grid to another in 3D. The Grid dropdown does that.
 - The 3D view shows a resize or a rotate made with the handles only when the handle is released.
 - No doorways or Unreal plugin yet. Those are later features.
