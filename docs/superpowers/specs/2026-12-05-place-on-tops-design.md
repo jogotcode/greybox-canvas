@@ -19,6 +19,8 @@ your placement to the active grid".
 - Placing a shape over the top of another shape puts it on that top, on the shape's relative
   grid, made then if the shape has none. Placement is not forced onto the grid being worked on.
 - Asked whether this should work in the 3D view only or in the 2D canvas too: **"both views"**.
+- Added after this design was approved: **"also add a btn to press to toggle if new objects are
+  locked to active grid"**. See "Lock to grid" below.
 
 Everything else in this document is the designer's call.
 
@@ -156,6 +158,18 @@ change. Nothing is looked up.
 - With Shift held, neither view shows a top: only the grid being worked on.
 - The status bar says where a press would land, for example "Places on Top of Crate" or "Places
   on Ground".
+
+### Lock to grid
+
+- A **Lock to grid** button in the toolbar turns placing on tops off and on. Locked, every new
+  shape goes on the grid being worked on, exactly as before this change: no tops are looked up,
+  no outline or text shows a top, and nothing switches grid.
+- It starts unlocked. Whether it is locked is remembered in the browser, like the 3D view's
+  settings, not in the layout file.
+- Shift held at the press does the opposite of the button for that one press: unlocked, Shift
+  places on the grid being worked on; locked, Shift places on the top under the pointer.
+- The button shows whether it is on, as the 3D button does. The status bar's text follows it.
+- The pop-out window has no toolbar; Shift works there as everywhere (designer's call).
 
 ### What does not change
 
