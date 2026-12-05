@@ -9,7 +9,8 @@ import { bakeScale, bounds, isAxisAlignedRect, toWorld } from '../model/geometry
 import { activeShapes } from '../model/grids'
 import { labelOf, locksFor, shapeCaption } from '../model/labels'
 import { boxSelects, isRoom, roomAt } from '../model/room'
-import { ROTATION_STEP, roundFree, snapPoint } from '../model/snap'
+import { moveDelta, movedPosition } from '../model/move'
+import { ROTATION_STEP } from '../model/snap'
 import { resolveResize, resolveRotation } from '../model/transform'
 import type { LabelDef, Shape, Vec2 } from '../model/types'
 import { useLayoutStore } from '../state/layoutStore'
@@ -197,24 +198,18 @@ export function SelectTool({ stageRef, scale, spaceHeld }: ToolProps) {
       if (!start) return
 
       // Every dragged node reports the same pointer movement; work out one delta for all of them.
-      let delta: Vec2 = [target.x() - start[0], target.y() - start[1]]
-      if (e.evt.altKey) {
-        // Free movement still lands on a tenth of a centimeter.
-        delta = [roundFree(delta[0]), roundFree(delta[1])]
-      } else {
-        const grid = store().doc.gridSize
-        const snappedMin = snapPoint(
-          [drag.startMin[0] + delta[0], drag.startMin[1] + delta[1]],
-          grid,
-        )
-        delta = [snappedMin[0] - drag.startMin[0], snappedMin[1] - drag.startMin[1]]
-      }
+      // The arithmetic is shared with the 3D view, so a move lands the same way from either.
+      const free = e.evt.altKey
+      const delta = moveDelta(
+        drag.startMin,
+        [target.x() - start[0], target.y() - start[1]],
+        store().doc.gridSize,
+        free,
+      )
 
       const patches: Record<string, Partial<Shape>> = {}
       for (const [id, from] of drag.starts) {
-        const position: Vec2 = e.evt.altKey
-          ? [roundFree(from[0] + delta[0]), roundFree(from[1] + delta[1])]
-          : [from[0] + delta[0], from[1] + delta[1]]
+        const position = movedPosition(from, delta, free)
         patches[id] = { position }
         stage.findOne(`#${id}`)?.position({ x: position[0], y: position[1] })
       }
