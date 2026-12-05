@@ -1,7 +1,29 @@
 import { useEffect, useRef, useState } from 'react'
+import { bounds, toWorld } from '../model/geometry'
 import { activeGrid } from '../model/grids'
+import type { Shape, Vec2 } from '../model/types'
 import { useLayoutStore } from '../state/layoutStore'
 import { LevelView } from './LevelView'
+import { useEditing } from './useEditing'
+
+/**
+ * Where the lift arrow stands for a selection: over the middle of it, on its top. There is no
+ * arrow with nothing selected, or with a tool other than Select, which is the only one that
+ * edits in 3D.
+ */
+function arrowFor(
+  shapes: Shape[],
+  selection: string[],
+  selecting: boolean,
+): { at: Vec2; height: number } | null {
+  if (!selecting || selection.length === 0) return null
+  const chosen = shapes.filter((sh) => selection.includes(sh.id))
+  if (chosen.length === 0) return null
+  return {
+    at: bounds(chosen.flatMap((sh) => toWorld(sh))).center,
+    height: Math.max(...chosen.map((sh) => sh.elevation + sh.height)),
+  }
+}
 
 /**
  * The 3D view: a small header and the canvas the level is drawn on. It is the same component
@@ -21,7 +43,12 @@ export default function View3D() {
   const activeHeight = useLayoutStore((s) => activeGrid(s.doc).height)
   const mode = useLayoutStore((s) => s.view3d)
   const frameToken = useLayoutStore((s) => s.frameToken)
+  const selecting = useLayoutStore((s) => s.tool === 'select')
   const store = () => useLayoutStore.getState()
+  const { readout } = useEditing(
+    () => viewRef.current,
+    () => canvasRef.current,
+  )
 
   // Start the view once the canvas exists, and keep it the size of the space it is shown in.
   useEffect(() => {
@@ -49,6 +76,7 @@ export default function View3D() {
       selection: state.selection,
       ceilings: state.ceilings,
       activeHeight: activeGrid(state.doc).height,
+      arrow: arrowFor(state.doc.shapes, state.selection, state.tool === 'select'),
     })
     return () => {
       observer.disconnect()
@@ -58,8 +86,14 @@ export default function View3D() {
   }, [])
 
   useEffect(() => {
-    viewRef.current?.update({ shapes, selection, ceilings, activeHeight })
-  }, [shapes, selection, ceilings, activeHeight])
+    viewRef.current?.update({
+      shapes,
+      selection,
+      ceilings,
+      activeHeight,
+      arrow: arrowFor(shapes, selection, selecting),
+    })
+  }, [shapes, selection, ceilings, activeHeight, selecting])
 
   // The first value is where the token happened to be; only a later bump is a request.
   const firstToken = useRef(frameToken)
@@ -134,8 +168,17 @@ export default function View3D() {
         ) : (
           <canvas ref={canvasRef} />
         )}
+        {readout && (
+          <div className="view3d-readout" style={{ left: readout.at[0], top: readout.at[1] }}>
+            {readout.text}
+          </div>
+        )}
       </div>
-      <p className="view3d-help">Drag to orbit · right-drag to pan · wheel to zoom</p>
+      <p className="view3d-help">
+        {selecting
+          ? 'Click to select · drag a selected shape to move it · drag the arrow to lift · drag elsewhere to orbit'
+          : 'Drag to orbit · right-drag to pan · wheel to zoom · V to select in 3D'}
+      </p>
     </section>
   )
 }

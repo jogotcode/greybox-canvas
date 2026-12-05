@@ -770,3 +770,16 @@ select:focus-visible {
   height: 100vh;
   width: 100vw;
 }
+
+/* The label by the lift arrow while it is dragged. */
+.view3d-readout {
+  background: rgba(13, 22, 34, 0.9);
+  border-radius: 3px;
+  color: var(--accent);
+  font-size: 12px;
+  padding: 3px 6px;
+  pointer-events: none;
+  position: absolute;
+  transform: translate(14px, -50%);
+  white-space: nowrap;
+}

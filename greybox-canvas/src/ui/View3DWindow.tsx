@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { handlePopOutShortcut } from '../hooks/shortcuts'
 import { useLayoutStore } from '../state/layoutStore'
 import { View3DBoundary } from './View3DBoundary'
 
@@ -46,10 +47,18 @@ export function View3DWindow() {
     const onWindowGone = () => {
       if (!closedFromHere && store().view3d === 'popped') store().setView3d('closed')
     }
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() === 'f' && !event.ctrlKey && !event.metaKey && !event.altKey) {
-        store().frameAll()
-      }
+    // This window's keys act on the selection as the main window's do. Whether a mouse
+    // button is held is tracked here too, so a key pressed mid-drag is ignored.
+    let pointerDown = false
+    const onMouseDown = () => {
+      pointerDown = true
+    }
+    const onMouseUp = (event: MouseEvent) => {
+      pointerDown = event.buttons !== 0
+    }
+    const onKey = (event: KeyboardEvent) => handlePopOutShortcut(event, { pointerDown })
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.key === 'Alt') event.preventDefault()
     }
     // The main window going away takes the other with it. That is not the user closing the 3D
     // view, so it must not be remembered as closed: after a reload the view comes back docked.
@@ -59,6 +68,9 @@ export function View3DWindow() {
     }
     popup.addEventListener('pagehide', onWindowGone)
     popup.addEventListener('keydown', onKey)
+    popup.addEventListener('keyup', onKeyUp)
+    popup.addEventListener('mousedown', onMouseDown, true)
+    popup.addEventListener('mouseup', onMouseUp, true)
     window.addEventListener('pagehide', closeWithMain)
     // Not every browser reports a closed window with an event, so it is also looked at.
     const watch = window.setInterval(() => {
@@ -74,6 +86,9 @@ export function View3DWindow() {
       window.removeEventListener('pagehide', closeWithMain)
       popup.removeEventListener('pagehide', onWindowGone)
       popup.removeEventListener('keydown', onKey)
+      popup.removeEventListener('keyup', onKeyUp)
+      popup.removeEventListener('mousedown', onMouseDown, true)
+      popup.removeEventListener('mouseup', onMouseUp, true)
       setHost(null)
       popup.close()
     }

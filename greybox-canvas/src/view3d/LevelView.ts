@@ -2,11 +2,14 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { levelBounds, solidsFor } from '../model/solids'
 import type { Box3 } from '../model/solids'
-import type { Shape } from '../model/types'
+import type { Shape, Vec2 } from '../model/types'
 import { floorHeight, frameFor } from './framing'
 import { geometryFor } from './geometry'
 import { createGridMaterial } from './gridMaterial'
 import { MeshCache } from './meshCache'
+import { pickHit } from './picking'
+import type { Pick } from './picking'
+import type { Ray } from './rays'
 
 /** What the level view needs to know to draw: all of it comes from the editor's store. */
 export interface LevelInput {
@@ -16,6 +19,11 @@ export interface LevelInput {
   ceilings: boolean
   /** The height of the grid being worked on, shown as a faint plane. */
   activeHeight: number
+  /**
+   * Where the lift arrow stands: over this point of the layout, with its foot at this height.
+   * Null when there is nothing to lift.
+   */
+  arrow: { at: Vec2; height: number } | null
 }
 
 /** What was built for one shape: its meshes, and which of them are ceilings. */
@@ -31,6 +39,8 @@ const ACCENT = '#ffd166'
 const GROUND_SIZE = 40000
 const GROUND_CELLS = 400
 const FIELD_OF_VIEW = 50
+/** How tall the lift arrow is on screen, in pixels, at any distance. */
+const ARROW_PIXELS = 84
 
 /**
  * The 3D picture of a level. It owns the renderer, the camera and its controls, and one mesh
@@ -52,6 +62,17 @@ export class LevelView {
   private readonly activePlane: THREE.Mesh
   private readonly materials = new Map<string, THREE.ShaderMaterial>()
   private readonly outlineMaterial = new THREE.LineBasicMaterial({ color: ACCENT })
+  private readonly hoverMaterial = new THREE.LineBasicMaterial({
+    color: '#eef3fa',
+    transparent: true,
+    opacity: 0.55,
+  })
+  private readonly hoverOutline = new THREE.Group()
+  private readonly arrow = new THREE.Group()
+  private readonly arrowProxy: THREE.Mesh
+  private readonly raycaster = new THREE.Raycaster()
+  private selected = new Set<string>()
+  private hovered: string | null = null
   private readonly cache: MeshCache<Built>
   private current: Built[] = []
   private bounds: Box3 | null = null
@@ -82,6 +103,31 @@ export class LevelView {
       }),
     )
     this.scene.add(this.activePlane)
+
+    // The lift arrow: a shaft and a head, one unit tall, standing on its own origin. It is
+    // drawn over everything, so it is never hidden behind the shapes it lifts, and scaled at
+    // every draw so it is the same size on screen at any distance. A wider cylinder nobody
+    // sees takes the pointer's ray, so the arrow is easy to grab.
+    const arrowMaterial = new THREE.MeshBasicMaterial({
+      color: ACCENT,
+      depthTest: false,
+      depthWrite: false,
+      transparent: true,
+    })
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.7, 12), arrowMaterial)
+    shaft.position.y = 0.35
+    const head = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.3, 16), arrowMaterial)
+    head.position.y = 0.85
+    this.arrowProxy = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.17, 0.17, 1.1, 8),
+      new THREE.MeshBasicMaterial({ visible: false }),
+    )
+    this.arrowProxy.position.y = 0.5
+    shaft.renderOrder = 10
+    head.renderOrder = 10
+    this.arrow.add(shaft, head, this.arrowProxy)
+    this.arrow.visible = false
+    this.scene.add(this.hoverOutline, this.arrow)
 
     this.cache = new MeshCache<Built>(
       (shape) => this.build(shape),
@@ -122,7 +168,14 @@ export class LevelView {
     this.bounds = levelBounds(input.shapes)
     this.floor = floorHeight(this.bounds)
     this.placeActivePlane(input.activeHeight)
-    this.outlineSelection(new Set(input.selection))
+    this.selected = new Set(input.selection)
+    this.outlineSelection(this.selected)
+    this.outlineHover()
+    this.arrow.visible = input.arrow !== null
+    if (input.arrow) {
+      this.arrow.position.set(input.arrow.at[0], input.arrow.height, input.arrow.at[1])
+      this.sizeArrow()
+    }
 
     // The first time there is something to look at, and a size to look at it in, frame it.
     if (!this.framed && this.sized && this.bounds) this.frameAll()
@@ -156,6 +209,58 @@ export class LevelView {
     this.requestRender()
   }
 
+  /** The ray the pointer makes at a place in the window, from the camera through that place. */
+  rayAt(clientX: number, clientY: number): Ray {
+    const box = this.renderer.domElement.getBoundingClientRect()
+    const x = ((clientX - box.left) / Math.max(box.width, 1)) * 2 - 1
+    const y = 1 - ((clientY - box.top) / Math.max(box.height, 1)) * 2
+    this.camera.updateMatrixWorld()
+    this.raycaster.setFromCamera(new THREE.Vector2(x, y), this.camera)
+    const { origin, direction } = this.raycaster.ray
+    return {
+      origin: [origin.x, origin.y, origin.z],
+      direction: [direction.x, direction.y, direction.z],
+    }
+  }
+
+  /** The shape a ray meets first among those drawn, and where it lands on it; or null. */
+  hitAt(ray: Ray): Pick | null {
+    return pickHit(
+      ray,
+      this.current.flatMap((built) => built.group.children),
+    )
+  }
+
+  /** Whether a ray lands on the lift arrow. */
+  arrowAt(ray: Ray): boolean {
+    if (!this.arrow.visible) return false
+    this.sizeArrow()
+    this.arrow.updateMatrixWorld(true)
+    this.raycaster.set(new THREE.Vector3(...ray.origin), new THREE.Vector3(...ray.direction))
+    return this.raycaster.intersectObject(this.arrowProxy, false).length > 0
+  }
+
+  /** Shows which shape a click would pick: a pale outline. Null, or a selected shape, shows none. */
+  setHover(shapeId: string | null): void {
+    if (this.disposed || shapeId === this.hovered) return
+    this.hovered = shapeId
+    this.outlineHover()
+    this.requestRender()
+  }
+
+  /** Lets the camera respond to the mouse, or not, for the length of a drag that moves a shape. */
+  setCameraEnabled(enabled: boolean): void {
+    this.controls.enabled = enabled
+  }
+
+  /** Where a point of the level is on the canvas, in pixels from its top-left corner. */
+  screenPoint(x: number, y: number, height: number): Vec2 {
+    const box = this.renderer.domElement.getBoundingClientRect()
+    this.camera.updateMatrixWorld()
+    const at = new THREE.Vector3(x, height, y).project(this.camera)
+    return [((at.x + 1) / 2) * box.width, ((1 - at.y) / 2) * box.height]
+  }
+
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
@@ -165,6 +270,14 @@ export class LevelView {
     this.renderer.domElement.removeEventListener('contextmenu', this.onContextMenu)
     this.controls.dispose()
     this.clearOutlines()
+    this.clearGroup(this.hoverOutline)
+    for (const child of this.arrow.children) {
+      const mesh = child as THREE.Mesh
+      mesh.geometry.dispose()
+    }
+    ;(this.arrowProxy.material as THREE.Material).dispose()
+    ;((this.arrow.children[0] as THREE.Mesh).material as THREE.Material).dispose()
+    this.hoverMaterial.dispose()
     this.cache.clear()
     for (const material of this.materials.values()) material.dispose()
     this.outlineMaterial.dispose()
@@ -178,6 +291,8 @@ export class LevelView {
     const ceilings: THREE.Mesh[] = []
     for (const solid of solidsFor(shape)) {
       const mesh = new THREE.Mesh(geometryFor(solid), this.materialFor(solid.color))
+      // Picking reads this to say which shape a ray landed on.
+      mesh.userData.shapeId = shape.id
       if (solid.kind === 'ceiling') ceilings.push(mesh)
       group.add(mesh)
     }
@@ -237,6 +352,37 @@ export class LevelView {
     }
   }
 
+  private clearGroup(group: THREE.Group): void {
+    for (const child of group.children) (child as THREE.LineSegments).geometry.dispose()
+    group.clear()
+  }
+
+  /** A pale outline on the shape under the pointer, unless it is already selected. */
+  private outlineHover(): void {
+    this.clearGroup(this.hoverOutline)
+    const id = this.hovered
+    if (id === null || this.selected.has(id)) return
+    const built = this.current.find((b) => b.shapeId === id)
+    if (!built) return
+    for (const child of built.group.children) {
+      const mesh = child as THREE.Mesh
+      if (!mesh.visible) continue
+      this.hoverOutline.add(
+        new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 30), this.hoverMaterial),
+      )
+    }
+  }
+
+  /** Scales the arrow so that it is the same height on screen however far away it is. */
+  private sizeArrow(): void {
+    if (!this.arrow.visible) return
+    const distance = this.camera.position.distanceTo(this.arrow.position)
+    const viewHeight = Math.max(this.renderer.domElement.clientHeight, 1)
+    const worldPerPixel =
+      (2 * distance * Math.tan((FIELD_OF_VIEW * Math.PI) / 360)) / viewHeight
+    this.arrow.scale.setScalar(Math.max(worldPerPixel * ARROW_PIXELS, 1e-3))
+  }
+
   private readonly onContextMenu = (event: Event) => event.preventDefault()
 
   private readonly onControlsChange = () => {
@@ -247,6 +393,7 @@ export class LevelView {
       this.controls.target.y += under
       this.camera.position.y += under
     }
+    this.sizeArrow()
     this.requestRender()
   }
 
@@ -266,6 +413,7 @@ export class LevelView {
     this.pendingFrame = 0
     this.pendingTimer = 0
     if (this.disposed) return
+    this.sizeArrow()
     this.renderer.render(this.scene, this.camera)
   }
 }

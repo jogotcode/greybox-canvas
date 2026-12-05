@@ -3,7 +3,7 @@ import { expect, test } from 'vitest'
 import { solidsFor } from '../model/solids'
 import type { Shape, Vec2 } from '../model/types'
 import { geometryFor } from './geometry'
-import { pickShape } from './picking'
+import { pickHit, pickShape } from './picking'
 import type { Ray } from './rays'
 
 const rect = (w: number, h: number): Vec2[] => [
@@ -79,4 +79,14 @@ test('picking a room by its wall selects the room', () => {
   })
   const atWall: Ray = { origin: [-1000, 150, 0], direction: [1, 0, 0] }
   expect(pickShape(atWall, meshesFor(room))).toBe('room')
+})
+
+test('a pick also says where on the shape the ray landed', () => {
+  const down: Ray = { origin: [20, 1000, -10], direction: [0, -1, 0] }
+  const hit = pickHit(down, meshesFor(shape({ id: 'block', elevation: 50 })))
+  expect(hit?.shapeId).toBe('block')
+  expect(hit!.point[0]).toBeCloseTo(20, 6)
+  expect(hit!.point[1]).toBeCloseTo(150, 6)
+  expect(hit!.point[2]).toBeCloseTo(-10, 6)
+  expect(pickHit(down, [])).toBeNull()
 })
