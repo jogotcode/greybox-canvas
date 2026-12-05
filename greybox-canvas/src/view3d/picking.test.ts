@@ -1,0 +1,82 @@
+import * as THREE from 'three'
+import { expect, test } from 'vitest'
+import { solidsFor } from '../model/solids'
+import type { Shape, Vec2 } from '../model/types'
+import { geometryFor } from './geometry'
+import { pickShape } from './picking'
+import type { Ray } from './rays'
+
+const rect = (w: number, h: number): Vec2[] => [
+  [-w / 2, -h / 2],
+  [w / 2, -h / 2],
+  [w / 2, h / 2],
+  [-w / 2, h / 2],
+]
+const shape = (over: Partial<Shape>): Shape => ({
+  id: 's',
+  role: 'block',
+  position: [0, 0],
+  rotation: 0,
+  footprint: rect(100, 100),
+  height: 100,
+  elevation: 0,
+  color: '#8fa3bf',
+  ...over,
+})
+
+/** The meshes the 3D view would hold for a shape, ceilings hidden as they are by default. */
+const meshesFor = (sh: Shape): THREE.Mesh[] =>
+  solidsFor(sh).map((solid) => {
+    const mesh = new THREE.Mesh(geometryFor(solid))
+    mesh.userData.shapeId = sh.id
+    if (solid.kind === 'ceiling') mesh.visible = false
+    return mesh
+  })
+
+const alongX: Ray = { origin: [-1000, 50, 0], direction: [1, 0, 0] }
+const nearer = shape({ id: 'near', position: [-300, 0] })
+const further = shape({ id: 'far', position: [300, 0] })
+
+test('picking finds the nearest shape', () => {
+  expect(pickShape(alongX, [...meshesFor(further), ...meshesFor(nearer)])).toBe('near')
+})
+
+test('picking misses', () => {
+  const past: Ray = { origin: [-1000, 500, 0], direction: [1, 0, 0] }
+  expect(pickShape(past, [...meshesFor(nearer), ...meshesFor(further)])).toBeNull()
+  expect(pickShape(alongX, [])).toBeNull()
+})
+
+test('picking skips what is not drawn', () => {
+  const hidden = meshesFor(nearer)
+  for (const mesh of hidden) mesh.visible = false
+  expect(pickShape(alongX, [...hidden, ...meshesFor(further)])).toBe('far')
+})
+
+test('picking a room through its hidden ceiling reaches what is inside', () => {
+  const room = shape({
+    id: 'room',
+    role: 'room',
+    room: { wallThickness: 20 },
+    footprint: rect(600, 400),
+    height: 300,
+  })
+  const inside = shape({ id: 'inside', elevation: 20 })
+  const down: Ray = { origin: [0, 1000, 0], direction: [0, -1, 0] }
+  expect(pickShape(down, [...meshesFor(room), ...meshesFor(inside)])).toBe('inside')
+  // Beside the block, the same ray reaches the room's floor.
+  const beside: Ray = { origin: [200, 1000, 0], direction: [0, -1, 0] }
+  expect(pickShape(beside, [...meshesFor(room), ...meshesFor(inside)])).toBe('room')
+})
+
+test('picking a room by its wall selects the room', () => {
+  const room = shape({
+    id: 'room',
+    role: 'room',
+    room: { wallThickness: 20 },
+    footprint: rect(600, 400),
+    height: 300,
+  })
+  const atWall: Ray = { origin: [-1000, 150, 0], direction: [1, 0, 0] }
+  expect(pickShape(atWall, meshesFor(room))).toBe('room')
+})
