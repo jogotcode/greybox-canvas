@@ -7,8 +7,8 @@ import {
   isRelative,
   nextLevelName,
   plainGrids,
-  shapesOn,
   supportName,
+  visibleShapesOn,
 } from '../model/grids'
 import { docGrids } from '../model/types'
 import type { GridDef } from '../model/types'
@@ -210,7 +210,7 @@ export function GridMenu() {
               key={grid.id}
               grid={grid}
               active={grid.id === current}
-              count={shapesOn(doc, grid.id).length}
+              count={visibleShapesOn(doc, grid.id).length}
             />
           ))}
         </ul>

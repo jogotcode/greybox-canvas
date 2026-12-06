@@ -13,6 +13,7 @@ import {
   gridIdOf,
   gridNameProblem,
   gridOn,
+  visibleShapesOn,
   moveShapesToGrid,
   nextLevelName,
   plainGrids,
@@ -506,4 +507,29 @@ test('activeShapes and dimmedShapes leave out shapes in a hidden zone', () => {
   expect(activeShapes(d).map((sh) => sh.id)).toEqual(['a'])
   expect(activeShapes({ ...d, activeGrid: 'g_l1' }).map((sh) => sh.id)).toEqual(['c'])
   expect(dimmedShapes({ ...d, activeGrid: 'g_l1' }).map((sh) => sh.id)).toEqual(['a'])
+})
+
+// --- Zones hide shapes from the grid choices and counts (review findings) ---
+
+const zoned = (): LayoutDocument => {
+  const box = (id: string, extra: Partial<Shape> = {}): Shape => ({
+    id, role: 'block', position: [0, 0], rotation: 0, height: 100, elevation: 0, color: '#8fa3bf',
+    footprint: [[-50, -50], [50, -50], [50, 50], [-50, 50]], ...extra,
+  })
+  return {
+    gridSize: 100,
+    shapes: [box('crate', { zone: 'z_b' }), box('wall'), box('lamp', { zone: 'z_b' })],
+    grids: [{ id: 'g_top', name: 'Top of Crate', height: 100, on: 'crate' }],
+    zones: [{ id: 'z_b', name: 'Boss' }],
+    hiddenZones: ['z_b'],
+  }
+}
+
+test("gridChoices leaves out the top of a hidden shape", () => {
+  expect(gridChoices(zoned(), ['wall']).relative).toEqual([])
+  expect(gridChoices({ ...zoned(), hiddenZones: undefined }, ['wall']).relative.map((g) => g.id)).toEqual(['g_top'])
+})
+
+test('visibleShapesOn counts only the shapes that can be seen', () => {
+  expect(visibleShapesOn(zoned(), 'ground').map((sh) => sh.id)).toEqual(['wall'])
 })

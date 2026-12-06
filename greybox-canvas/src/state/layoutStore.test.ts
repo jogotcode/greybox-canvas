@@ -1707,3 +1707,55 @@ test('opening the Zones pop-out closes the others', () => {
   s().openGridMenu()
   expect(s().zoneMenuOpen).toBe(false)
 })
+
+// --- Hidden shapes cannot be built on (review findings) ---
+
+/** A crate in zone Boss with its top grid, and a visible wall in World; Boss hidden, World active. */
+const hiddenCrate = () => {
+  const boss = s().addZone('Boss')!
+  const crate = s().addShape(crateAt([0, 0]))
+  const top = s().buildOnTop(crate)!
+  s().setActiveGrid(GROUND_ID)
+  s().setActiveZone('world')
+  const wall = s().addShape(crateAt([500, 0]))
+  s().setZoneHidden(boss, true)
+  return { boss, crate, top, wall }
+}
+
+test("moveToGrid refuses the top of a hidden shape", () => {
+  const { top, wall } = hiddenCrate()
+  expect(s().moveToGrid([wall], top)).toBe(false)
+  expect(s().doc.shapes.find((sh) => sh.id === wall)!.grid).toBeUndefined()
+  expect(s().message).toBe('That grid is on top of a shape in a hidden zone.')
+})
+
+test('placeOn refuses the top of a hidden shape', () => {
+  const { crate } = hiddenCrate()
+  const before = s().doc
+  expect(s().placeOn(makeShape({ position: [0, 0], footprint: square(50) }), { kind: 'top', shapeId: crate })).toBeNull()
+  expect(s().doc).toBe(before)
+})
+
+test('hiding the zone of the shape a Pen outline started on drops the outline', () => {
+  const boss = s().addZone('Boss')!
+  const crate = s().addShape(crateAt([0, 0]))
+  s().setActiveZone('world')
+  s().setTool('pen')
+  s().setPenSurface({ kind: 'top', shapeId: crate })
+  s().setPenPoints([[0, 0], [100, 0]])
+  s().setZoneHidden(boss, true)
+  expect(s().penPoints).toEqual([])
+  expect(s().penSurface).toBeNull()
+})
+
+test('a label edit refused because of a hidden shape names its zone', () => {
+  const a = s().addShape(sq())
+  const boss = s().addZone('Boss')!
+  const b = s().addShape(sq())
+  const labelId = s().addLabel({ name: 'h', height: 300 }, [a, b])!
+  s().setRoom([b], true)
+  s().setActiveZone('world')
+  s().setZoneHidden(boss, true)
+  expect(s().updateLabel(labelId, { height: 40 })).toBe(false)
+  expect(s().message).toBe('A room in Boss (hidden): A room must be taller than twice its wall thickness.')
+})

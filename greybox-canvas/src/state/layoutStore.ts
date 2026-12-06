@@ -21,6 +21,7 @@ import {
   withActiveGrid,
   withGridHeight,
   withoutGrid,
+  supportHidden,
   wouldLoop,
 } from '../model/grids'
 import { newGridId, newLabelId, newShapeId, newZoneId } from '../model/ids'
@@ -328,7 +329,10 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       if (!problem) continue
       // A shape the user cannot see is named by its hidden zone, so the refusal makes sense.
       const zone = zoneIdOf(sh)
-      if (isHidden(next, zone)) return `${problem} (in ${zoneById(next, zone)?.name ?? 'a zone'}, hidden)`
+      if (isHidden(next, zone)) {
+        const kind = sh.role === 'room' ? 'A room' : 'A shape'
+        return `${kind} in ${zoneById(next, zone)?.name ?? 'a zone'} (hidden): ${problem}`
+      }
       return problem
     }
     return null
@@ -846,6 +850,10 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       if (ids.some((id) => wouldLoop(doc, id, gridId))) {
         return refuse('A shape cannot stand on its own top.')
       }
+      const target = gridById(doc, gridId)
+      if (target && supportHidden(doc, target)) {
+        return refuse('That grid is on top of a shape in a hidden zone.')
+      }
       return commit(moveShapesToGrid(doc, ids, gridId), [])
     },
 
@@ -878,6 +886,11 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       if (surface.kind === 'top') {
         const below = doc.shapes.find((sh) => sh.id === surface.shapeId)
         if (!below) return null
+        // Nothing is built on a shape that cannot be seen.
+        if (isHidden(doc, zoneIdOf(below))) {
+          refuse('That shape is in a hidden zone.')
+          return null
+        }
         target = gridOn(doc, below.id)
         if (!target) {
           // Made as Build on top makes it.
@@ -958,8 +971,14 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       }
       const next = withZoneHidden(doc, id, hidden)
       const kept = onActive(next, selection)
+      // A Pen outline started on the top of a shape that is now hidden would be built on it.
+      const pen = get().penSurface
+      const penBelow =
+        pen?.kind === 'top' ? next.shapes.find((sh) => sh.id === pen.shapeId) : undefined
+      const dropPen = penBelow !== undefined && isHidden(next, zoneIdOf(penBelow))
       set({
         doc: next,
+        ...(dropPen ? { penPoints: [], penSurface: null } : {}),
         selection: kept,
         selectedVertex: kept.length === selection.length ? get().selectedVertex : null,
         labelMenuOpen: kept.length > 0 && get().labelMenuOpen,

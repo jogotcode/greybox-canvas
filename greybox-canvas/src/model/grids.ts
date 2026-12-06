@@ -1,7 +1,7 @@
 import { formatCm } from './format'
 import { docGrids } from './types'
 import type { GridDef, LayoutDocument, Shape } from './types'
-import { visibleShapes } from './zones'
+import { isHidden, visibleShapes, zoneIdOf } from './zones'
 
 export const GROUND_ID = 'ground'
 /** The built-in grid at height 0. It is never stored in a layout. */
@@ -374,7 +374,22 @@ export function gridChoices(
   return {
     world: plainGrids(doc),
     relative: allGrids(doc).filter(
-      (grid) => isRelative(grid) && !shapeIds.some((id) => wouldLoop(doc, id, grid.id)),
+      (grid) =>
+        isRelative(grid) &&
+        !supportHidden(doc, grid) &&
+        !shapeIds.some((id) => wouldLoop(doc, id, grid.id)),
     ),
   }
+}
+
+/** Whether a relative grid stands on a shape in a hidden zone, where nothing may be built. */
+export function supportHidden(doc: LayoutDocument, grid: GridDef): boolean {
+  if (grid.on === undefined) return false
+  const support = doc.shapes.find((shape) => shape.id === grid.on)
+  return support !== undefined && isHidden(doc, zoneIdOf(support))
+}
+
+/** The shapes on a grid that can be seen: those not in a hidden zone. */
+export function visibleShapesOn(doc: LayoutDocument, gridId: string): Shape[] {
+  return visibleShapes(doc).filter((shape) => gridIdOf(shape) === gridId)
 }
