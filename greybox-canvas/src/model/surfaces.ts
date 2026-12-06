@@ -85,6 +85,17 @@ export interface RayHit {
   distance: number
   /** The height of the point met. */
   height: number
+  /** Where the face was met, on the level. */
+  point?: Vec2
+  /** The face's outward direction on the level, of unit length; absent for a face near flat. */
+  normal?: Vec2
+}
+
+/** A side face met along a ray, which a new shape can be built off. */
+export interface SideHit {
+  shapeId: string
+  point: Vec2
+  normal: Vec2
 }
 
 /** A top must be this much above the open floor to count, so float noise cannot decide it. */
@@ -101,7 +112,7 @@ export function surfaceAlongRay(
   hits: RayHit[],
   floor: { gridId: string; height: number },
   floorDistance: number | null,
-): { surface: Surface; distance: number } | null {
+): { surface: Surface; distance: number; side?: SideHit } | null {
   const onFloor = () =>
     floorDistance === null
       ? null
@@ -116,7 +127,21 @@ export function surfaceAlongRay(
   if (nearest.facingUp && nearest.kind !== 'floor') {
     return { surface: { kind: 'top', shapeId: nearest.shapeId }, distance: nearest.distance }
   }
-  return onFloor()
+  const floorHit = onFloor()
+  // The side of a block or of a room's wall: the shape still lands on the open floor, and the
+  // side it was built off goes with it.
+  if (
+    floorHit &&
+    (nearest.kind === 'block' || nearest.kind === 'wall') &&
+    nearest.point &&
+    nearest.normal
+  ) {
+    return {
+      ...floorHit,
+      side: { shapeId: nearest.shapeId, point: nearest.point, normal: nearest.normal },
+    }
+  }
+  return floorHit
 }
 
 /**

@@ -48,7 +48,8 @@ export function faceAngle(edge: FaceEdge): number {
 /**
  * The edge a side face stands on: among the edges of the shape's outline, and of a room's inner
  * floor (whose faces are the insides of its walls), the one square to the face's normal and
- * nearest to the point the face was met at. Null if no edge lines up with that normal.
+ * nearest to the point the face was met at. Its outward direction is square to the edge, on the
+ * side the normal points. Null if no edge lines up with that normal.
  */
 export function faceEdge(shape: Shape, point: Vec2, normal: Vec2): FaceEdge | null {
   const size = Math.hypot(normal[0], normal[1])
@@ -71,15 +72,15 @@ export function faceEdge(shape: Shape, point: Vec2, normal: Vec2): FaceEdge | nu
     }
   }
   if (!best) return null
-  const partial: FaceEdge = { origin: best.a, along: [0, 0], out, length: 0 }
+  // The direction is taken from the outline's own edge, which is exact, rather than from the
+  // normal the 3D view measured on its mesh, which carries a little float error into the turn.
+  const length = Math.hypot(best.b[0] - best.a[0], best.b[1] - best.a[1])
+  const across: Vec2 = [(best.b[1] - best.a[1]) / length + 0, -(best.b[0] - best.a[0]) / length + 0]
+  const facing: Vec2 = dot(across, out) >= 0 ? across : [-across[0] + 0, -across[1] + 0]
+  const partial: FaceEdge = { origin: best.a, along: [0, 0], out: facing, length: 0 }
   const along = rotatePoint([1, 0], faceAngle(partial))
   const origin = dot(best.a, along) <= dot(best.b, along) ? best.a : best.b
-  return {
-    origin,
-    along,
-    out,
-    length: Math.hypot(best.b[0] - best.a[0], best.b[1] - best.a[1]),
-  }
+  return { origin, along, out: facing, length }
 }
 
 /**

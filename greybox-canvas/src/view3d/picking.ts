@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { SolidKind } from '../model/solids'
 import type { RayHit } from '../model/surfaces'
+import type { Vec2 } from '../model/types'
 import type { Ray } from './rays'
 
 const raycaster = new THREE.Raycaster()
@@ -59,6 +60,11 @@ export function pickHits(ray: Ray, meshes: THREE.Object3D[]): RayHit[] {
       facingUp: normal.y > UP,
       distance: hit.distance,
       height: hit.point.y,
+      // The layout's x and y are three's x and z.
+      point: [hit.point.x, hit.point.z],
+      ...(Math.hypot(normal.x, normal.z) > 1e-6
+        ? { normal: [normal.x / Math.hypot(normal.x, normal.z), normal.z / Math.hypot(normal.x, normal.z)] as Vec2 }
+        : {}),
     })
   }
   return hits

@@ -1,6 +1,8 @@
-import { dimensionText } from '../model/format'
+import { dimensionText, formatCm } from '../model/format'
 import { bounds, toWorld } from '../model/geometry'
 import { activeGrid } from '../model/grids'
+import { faceEdge, placementOffFace } from '../model/sides'
+import type { FaceEdge } from '../model/sides'
 import { lockedFor, openFloor, surfaceAlongRay, surfaceHeight, surfaceText } from '../model/surfaces'
 import type { Surface } from '../model/surfaces'
 import { liftDelta, liftReadout, moveDelta, movedPosition } from '../model/move'
@@ -78,20 +80,38 @@ interface PlaceDrag {
   endFree: boolean
   preset: Preset
   gridSize: number
+  /** The side face the press built off, if it did: the shape is drawn flush against it. */
+  side: Side | null
+}
+
+/** A side face built off: its edge, the point on it pressed, and the name of its shape. */
+interface Side {
+  edge: FaceEdge
+  press: Vec2
+  name: string
+}
+
+/** A shape about to be placed: where, turned how far, its outline, and its size for the readout. */
+interface Drawn extends Placement {
+  rotation: number
+  size: string
 }
 
 /** What a draw would place if it were released now. A press still in click range is a click. */
-function placementOf(drag: PlaceDrag, started: boolean): Placement | null {
+function placementOf(drag: PlaceDrag, started: boolean): Drawn | null {
   if (!drag.start) return null
   const end = started ? (drag.last ?? drag.start) : drag.start
-  return placementBetween(drag.start, end, drag.preset, drag.gridSize, {
-    start: drag.startFree,
-    end: drag.endFree,
-  }).placement
+  const free = { start: drag.startFree, end: drag.endFree }
+  if (drag.side) {
+    const off = placementOffFace(drag.side.edge, drag.side.press, end, drag.preset, drag.gridSize, free, started)
+    return { ...off, size: `${formatCm(off.length)} x ${formatCm(off.depth)}` }
+  }
+  const placement = placementBetween(drag.start, end, drag.preset, drag.gridSize, free).placement
+  return { ...placement, rotation: 0, size: dimensionText(placement.footprint) }
 }
 
-const markOf = (placement: Placement, height: number, drawing: boolean): ToolMark => ({
-  points: placementOutline(placement),
+const markOf = (drawn: Placement & { rotation?: number }, height: number, drawing: boolean): ToolMark => ({
+  points: drawn.rotation ? toWorld({ ...drawn, rotation: drawn.rotation }) : placementOutline(drawn),
   height,
   drawing,
 })
@@ -145,12 +165,14 @@ export function attachEditing(
     level: EditingView,
     ray: Ray,
     shift: boolean,
-  ): { surface: Surface; height: number; point: Vec2 } | null => {
+  ): { surface: Surface; height: number; point: Vec2; side: Side | null } | null => {
     const { doc, lockToGrid } = store()
     if (lockedFor(lockToGrid, shift)) {
       const grid = activeGrid(doc)
       const point = hitLevelPlane(ray, grid.height)
-      return point ? { surface: { kind: 'floor', gridId: grid.id }, height: grid.height, point } : null
+      return point
+        ? { surface: { kind: 'floor', gridId: grid.id }, height: grid.height, point, side: null }
+        : null
     }
     const floor = openFloor(doc)
     const onFloor = hitLevelPlane(ray, floor.height)
@@ -174,7 +196,14 @@ export function attachEditing(
       ray.origin[0] + ray.direction[0] * found.distance,
       ray.origin[2] + ray.direction[2] * found.distance,
     ]
-    return { surface: found.surface, height, point }
+    // Built off a side face: the edge it stands on, and the point on it that was pressed.
+    let side: Side | null = null
+    if (found.side) {
+      const shape = doc.shapes.find((sh) => sh.id === found.side?.shapeId)
+      const edge = shape ? faceEdge(shape, found.side.point, found.side.normal) : null
+      if (shape && edge) side = { edge, press: found.side.point, name: shape.name?.trim() || 'shape' }
+    }
+    return { surface: found.surface, height, point, side }
   }
 
   /** Whether this view set the store's placeAim, so it only ever clears its own. */
@@ -241,6 +270,7 @@ export function attachEditing(
         endFree: e.altKey,
         preset: presetById(state.activePreset),
         gridSize: state.doc.gridSize,
+        side: under?.side ?? null,
       }
     } else if (shapes.length === 0) {
       return
@@ -291,20 +321,20 @@ export function attachEditing(
         const under = surfaceUnder(level, ray, e.shiftKey)
         const preset = presetById(state.activePreset)
         const free = { start: false, end: false }
-        level.setOutline(
-          under
-            ? markOf(
-                placementBetween(under.point, under.point, preset, state.doc.gridSize, free).placement,
-                under.height,
-                false,
-              )
-            : null,
-        )
+        const gridSize = state.doc.gridSize
+        const hint = !under
+          ? null
+          : under.side
+            ? placementOffFace(under.side.edge, under.side.press, under.side.press, preset, gridSize, free, false)
+            : placementBetween(under.point, under.point, preset, gridSize, free).placement
+        level.setOutline(under && hint ? markOf(hint, under.height, false) : null)
         aim(
           under
             ? {
                 targetId: under.surface.kind === 'top' ? under.surface.shapeId : null,
-                text: surfaceText(state.doc, under.surface),
+                text:
+                  surfaceText(state.doc, under.surface) +
+                  (under.side ? `, against ${under.side.name}` : ''),
               }
             : null,
         )
@@ -343,7 +373,7 @@ export function attachEditing(
       if (!placement || !drag.last) return
       level.setOutline(markOf(placement, drag.planeHeight, true))
       setReadout({
-        text: dimensionText(placement.footprint),
+        text: placement.size,
         at: level.screenPoint(drag.last[0], drag.last[1], drag.planeHeight),
       })
       return
@@ -401,7 +431,11 @@ export function attachEditing(
       if (el.hasPointerCapture(was.pointerId)) el.releasePointerCapture(was.pointerId)
       const placement = drag.kind === 'place' && place ? placementOf(drag, was.started) : null
       if (placement && drag.kind === 'place' && drag.surface) {
-        store().placeOn(makeShape({ ...placement, name: drag.preset.label }), drag.surface)
+        const { position, footprint, rotation } = placement
+        store().placeOn(
+          makeShape({ position, footprint, rotation, name: drag.preset.label }),
+          drag.surface,
+        )
       }
     }
     return was

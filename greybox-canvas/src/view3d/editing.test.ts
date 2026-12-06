@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { beforeEach, expect, test } from 'vitest'
 import { solidsFor } from '../model/solids'
 import { presetById } from '../model/presets'
-import { bounds } from '../model/geometry'
+import { bounds, toWorld } from '../model/geometry'
 import { activeGrid, gridOn } from '../model/grids'
 import { emptyDocument } from '../model/types'
 import type { Shape, Vec2 } from '../model/types'
@@ -680,4 +680,43 @@ test('a draw started on a top stays on that top', () => {
   rig.el.fire('pointerup', { clientX: x1, clientY: y1 })
   expect(added()[0].elevation).toBe(100)
   expect(bounds(added()[0].footprint).width).toBe(300)
+})
+
+// --- Building off side faces ---
+
+test('drawing off a side face: flush against it, as long and as deep as dragged', () => {
+  // The block runs over y 20 to 120, so its face toward the camera is off the cell lines and a
+  // shape snapped to the grid could not be flush with it.
+  const rig = setup([50, 70])
+  const at = placing(rig)
+  const [x0, y0] = at(30, 120, 50) // on the face toward the camera
+  const [x1, y1] = at(-180, 350, 0) // 210 along the face, 230 away from it, on the floor
+  rig.el.fire('pointerdown', { clientX: x0, clientY: y0, buttons: 1 })
+  rig.el.fire('pointermove', { clientX: x1, clientY: y1, buttons: 1 })
+  rig.el.fire('pointerup', { clientX: x1, clientY: y1 })
+  const placed = added()[0]
+  expect(placed.elevation).toBe(0)
+  expect(placed.rotation).toBe(0)
+  expect(bounds(toWorld(placed))).toMatchObject({ min: [-200, 120], max: [0, 320] })
+})
+
+test('the hint off a side face lies flush against it and says so', () => {
+  const rig = setup([50, 50])
+  const at = placing(rig)
+  const [x, y] = at(30, 100, 50)
+  rig.el.fire('pointermove', { clientX: x, clientY: y, buttons: 0 })
+  const mark = rig.log.marks.at(-1)!
+  expect(bounds(mark.points)).toMatchObject({ min: [-100, 100], max: [0, 200] })
+  expect(store().placeAim?.text).toMatch(/against/)
+})
+
+test('with Shift held a side face turns nothing and is plain floor', () => {
+  const rig = setup([50, 50])
+  const at = placing(rig)
+  const [x, y] = at(30, 100, 50)
+  rig.el.fire('pointerdown', { clientX: x, clientY: y, buttons: 1, shiftKey: true })
+  rig.el.fire('pointerup', { clientX: x, clientY: y, shiftKey: true })
+  expect(store().placeAim).toBeNull()
+  expect(added()[0].rotation).toBe(0)
+  expect(bounds(toWorld(added()[0])).min[1]).not.toBe(100)
 })

@@ -84,3 +84,11 @@ test('Alt sizes freely and starts where pressed', () => {
   expect(p.length).toBe(177)
   expect(bounds(toWorld(p)).min[1]).toBeCloseTo(33)
 })
+
+test('faceEdge takes its direction from the outline, not from a slightly-off normal', () => {
+  const shape = block({ rotation: 30 })
+  const out = rotatePoint([1, 0], 30.0000004)
+  const at = [rotatePoint([100, 0], 30)[0], rotatePoint([100, 0], 30)[1]] as Vec2
+  const e = faceEdge(shape, at, out)!
+  expect(faceAngle(e) - 90 * Math.round(faceAngle(e) / 90)).toBeCloseTo(30, 9)
+})

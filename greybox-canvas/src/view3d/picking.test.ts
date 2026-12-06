@@ -102,3 +102,16 @@ test('pickHits reports every hit nearest first, with the solid kind and whether 
   const side: Ray = { origin: [500, 50, 0], direction: [-1, 0, 0] }
   expect(pickHits(side, meshes)[0].facingUp).toBe(false)
 })
+
+// --- Building off side faces ---
+
+test('pickHits gives the point met and the face normal on the level', () => {
+  const meshes = meshesFor(shape({ height: 100 }))
+  for (const m of meshes) m.userData.kind = 'block'
+  const side: Ray = { origin: [500, 50, 20], direction: [-1, 0, 0] }
+  const h = pickHits(side, meshes)[0]
+  expect(h.point![0]).toBeCloseTo(50)
+  expect(h.point![1]).toBeCloseTo(20)
+  expect(h.normal![0]).toBeCloseTo(1)
+  expect(h.normal![1]).toBeCloseTo(0)
+})

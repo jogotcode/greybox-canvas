@@ -117,3 +117,18 @@ test('3D: nothing hit and no floor in reach is nowhere', () => {
   expect(surfaceAlongRay([], ground, null)).toBeNull()
   expect(surfaceAlongRay([hit({ facingUp: false })], ground, null)).toBeNull()
 })
+
+// --- Building off side faces ---
+
+test('3D: a side face above the floor is open floor, and says which side', () => {
+  const side = hit({ facingUp: false, point: [100, 30], normal: [1, 0] })
+  expect(surfaceAlongRay([side], ground, 600)).toEqual({
+    surface: { kind: 'floor', gridId: GROUND_ID },
+    distance: 600,
+    side: { shapeId: 'c', point: [100, 30], normal: [1, 0] },
+  })
+})
+
+test('3D: a room floor is never a side', () => {
+  expect(surfaceAlongRay([hit({ kind: 'floor', facingUp: false, height: 20, point: [0, 0], normal: [1, 0] })], ground, 600)?.side).toBeUndefined()
+})
