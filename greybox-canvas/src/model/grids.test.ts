@@ -489,3 +489,21 @@ test('names the shape a relative grid is on', () => {
   expect(supportName(doc([shape({ id: 'crate' })], WITH_TOP), top)).toBe('a shape')
   expect(supportName(doc([crate], WITH_TOP), l1)).toBeUndefined()
 })
+
+test('activeShapes and dimmedShapes leave out shapes in a hidden zone', () => {
+  const sq = (id: string, extra: Partial<Shape> = {}): Shape => ({
+    id, role: 'block', position: [0, 0], rotation: 0, height: 100, elevation: 0, color: '#8fa3bf',
+    footprint: [[-50, -50], [50, -50], [50, 50], [-50, 50]], ...extra,
+  })
+  const l1 = { id: 'g_l1', name: 'Level 1', height: 300 }
+  const d: LayoutDocument = {
+    gridSize: 100,
+    shapes: [sq('a'), sq('b', { zone: 'z_h' }), sq('c', { grid: 'g_l1' }), sq('d', { grid: 'g_l1', zone: 'z_h' })],
+    grids: [l1],
+    zones: [{ id: 'z_h', name: 'Hallway' }],
+    hiddenZones: ['z_h'],
+  }
+  expect(activeShapes(d).map((sh) => sh.id)).toEqual(['a'])
+  expect(activeShapes({ ...d, activeGrid: 'g_l1' }).map((sh) => sh.id)).toEqual(['c'])
+  expect(dimmedShapes({ ...d, activeGrid: 'g_l1' }).map((sh) => sh.id)).toEqual(['a'])
+})

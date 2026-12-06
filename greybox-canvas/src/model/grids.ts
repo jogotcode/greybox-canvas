@@ -1,6 +1,7 @@
 import { formatCm } from './format'
 import { docGrids } from './types'
 import type { GridDef, LayoutDocument, Shape } from './types'
+import { visibleShapes } from './zones'
 
 export const GROUND_ID = 'ground'
 /** The built-in grid at height 0. It is never stored in a layout. */
@@ -96,13 +97,18 @@ export function shapesOn(doc: LayoutDocument, gridId: string): Shape[] {
   return doc.shapes.filter((shape) => gridIdOf(shape) === gridId)
 }
 
-/** The shapes on the active grid: the only ones that can be seen in full, clicked or edited. */
+/**
+ * The shapes on the active grid, in zones that are not hidden: the only ones that can be seen in
+ * full, clicked or edited.
+ */
 export function activeShapes(doc: LayoutDocument): Shape[] {
+  const visible = visibleShapes(doc)
   // A layout with only Ground is the common case; every shape is active and nothing is copied.
-  if (docGrids(doc).length === 0 && doc.shapes.every((shape) => shape.grid === undefined)) {
-    return doc.shapes
+  if (docGrids(doc).length === 0 && visible.every((shape) => shape.grid === undefined)) {
+    return visible
   }
-  return shapesOn(doc, activeGrid(doc).id)
+  const active = activeGrid(doc).id
+  return visible.filter((shape) => gridIdOf(shape) === active)
 }
 
 /**
@@ -113,7 +119,7 @@ export function activeShapes(doc: LayoutDocument): Shape[] {
 export function dimmedShapes(doc: LayoutDocument): Shape[] {
   const active = activeGrid(doc)
   const below = isRelative(active) ? baseGridOf(doc, active) : plainBelow(doc, active)
-  return below ? shapesOn(doc, below.id) : []
+  return below ? visibleShapes(doc).filter((shape) => gridIdOf(shape) === below.id) : []
 }
 
 /** Says what is wrong with a grid name, or null. Pass ignoreId when renaming that grid. */

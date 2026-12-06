@@ -39,6 +39,17 @@ export interface GridDef {
   extra?: Record<string, unknown>
 }
 
+/**
+ * A zone: a named set of shapes for one area of the level, meant to become a World Partition data
+ * layer in Unreal. World is built in and is never stored.
+ */
+export interface ZoneDef {
+  id: string
+  name: string
+  /** Fields this editor does not understand, preserved through import and export. */
+  extra?: Record<string, unknown>
+}
+
 export interface RoomSettings {
   /** How far the walls grow inward from the outline, in cm. Floor and ceiling are as thick. */
   wallThickness: number
@@ -54,6 +65,8 @@ export interface Shape {
   label?: string
   /** Id of the grid this shape is on. Left out for a shape on Ground. */
   grid?: string
+  /** Id of the zone this shape is in. Left out for a shape in World. */
+  zone?: string
   /** World position of the footprint's local origin, in cm. */
   position: Vec2
   /** Degrees, positive clockwise on screen (positive yaw in Unreal). */
@@ -78,6 +91,12 @@ export interface LayoutDocument {
   grids?: GridDef[]
   /** Id of the grid being worked on. Left out for Ground. A view setting, not part of undo. */
   activeGrid?: string
+  /** Zones other than World. Left out when there are none; read it through docZones. */
+  zones?: ZoneDef[]
+  /** Id of the zone new shapes go into. Left out for World. A view setting, not part of undo. */
+  activeZone?: string
+  /** Ids of the zones whose shapes are hidden, World's among them. A view setting. */
+  hiddenZones?: string[]
   extra?: Record<string, unknown>
 }
 
@@ -100,3 +119,5 @@ export const emptyDocument = (): LayoutDocument => ({ gridSize: 100, shapes: [] 
 export const docLabels = (doc: LayoutDocument): LabelDef[] => doc.labels ?? []
 
 export const docGrids = (doc: LayoutDocument): GridDef[] => doc.grids ?? []
+
+export const docZones = (doc: LayoutDocument): ZoneDef[] => doc.zones ?? []
