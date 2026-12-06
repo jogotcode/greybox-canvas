@@ -33,6 +33,7 @@ static build in `dist/`.
 | F | With the pointer over the 3D view, puts the whole level back in view. |
 | Right-click empty canvas or a room's floor | Opens the shape menu at the pointer. |
 | Space (held) | Gives a left-drag back to the view: it pans the 2D canvas and turns the 3D camera. |
+| Shift (held, Shape tool or Pen) | Does the opposite of Lock to grid for this press: on the grid you are on, or on top of the shape under the pointer. |
 | Alt (held) | Turns grid snapping off for the current drag or click. Free values still land on 0.1 cm. |
 | Backspace or Ctrl+Z (Pen) | Removes the last point placed. |
 | Space + drag, or middle-drag | Pan. |
@@ -145,6 +146,27 @@ the shape, named after it ("Top of Crate"), and switches to it, so the next shap
 - Page Up and Page Down still step through the grids you typed. From a top grid, Page Down
   goes to the grid its shape is on, and Page Up to the typed grid at or above it.
 
+### Placing on top without pressing T
+
+With the Shape tool or the Pen, place a shape over another shape's top and it lands on that
+top, in either view. The shape underneath gets its top grid if it has none, the new shape goes
+on it, and you are switched onto it, so the new shape is selected and shows.
+
+- **In 2D**, a press inside a shape's outline counts, the highest top winning where outlines
+  overlap. Inside a room's floor is open floor; on its walls is the room's top. The storey shown
+  dimmed below a typed grid never counts. On a top grid, the shapes shown dimmed underneath do,
+  so you can build on the crate again, or on the wall beside it.
+- **In 3D**, the first top the pointer's ray meets counts, if it is above the floor you are on.
+  A side face, or a room's floor, means open floor.
+- **Open floor** is the grid you are on, or, on a top grid, the grid its shape stands on.
+- The Pen's first point decides where the whole outline goes, and so does where a drag starts.
+- Before you press, the 2D canvas outlines the shape you would build on with a dashed line, the
+  3D outline lies on its top, and the status bar says where it goes ("Places on Top of Crate").
+- Placing and the grid it made are one undo step, and undo puts you back on the grid you were on.
+- **Lock to grid**, in the toolbar, turns this off: every new shape goes on the grid you are on,
+  as with Build on top's old way of working. The browser remembers it. **Shift** held at the
+  press does the opposite of the button, for that press.
+
 ## 3D view
 
 The **3D** button in the toolbar, or the 3 key, shows the level in 3D. With the Select tool you
@@ -200,9 +222,10 @@ same presets as the toolbar.
   it to size; an outline and a size readout show what you will get. Both ends snap to the cell
   size, and Alt draws at any size. It is the same arithmetic as the 2D Shape tool, so the same
   click or drag gives the same shape in either view.
-- The shape always lands on **the grid being worked on**, where the pointer meets that grid's
-  plane, even if another shape is standing in front. To build on top of a shape, select it and
-  press T first. It is 300 cm tall, and it is selected once placed.
+- The shape lands on the top of the shape under the pointer, or on open floor, as described in
+  "Placing on top without pressing T". With Lock to grid on, or Shift held, it lands on **the
+  grid being worked on**, where the pointer meets that grid's plane, even if another shape is
+  standing in front. It is 300 cm tall, and it is selected once placed.
 - Nothing is added until you let go, and the whole placement is one undo step. Pressing another
   mouse button while drawing backs out of it.
 - While the Shape tool is active a left-drag draws, so **hold Space and drag to turn the
@@ -342,8 +365,6 @@ would break it, so no tool can.
 - In the 3D view shapes can be placed, selected, moved and lifted, but not yet resized, rotated,
   drawn with the Pen or reshaped with Edit Points. Those are its next steps.
 - A shape placed in 3D gets the default height. Its height cannot be dragged out yet.
-- A shape cannot be placed on top of another by clicking it in 3D. Select the shape below and
-  press T first, then place.
 - A shape cannot be dragged from one grid to another in 3D. The Grid dropdown does that.
 - The 3D view shows a resize or a rotate made with the handles only when the handle is released.
 - No doorways or Unreal plugin yet. Those are later features.
