@@ -1,11 +1,12 @@
 import { normalizeClockwise, polygonProblem, recenter, rotatePoint } from './geometry'
 import { GROUND_ID, gridIdOf, gridNameProblem, topOf, wouldLoop } from './grids'
 import { labelNameProblem, labelProblem, shapeProblem, syncShapes } from './labels'
-import { DEFAULT_COLOR, DEFAULT_WALL_THICKNESS, docGrids, docLabels } from './types'
-import type { GridDef, LabelDef, LayoutDocument, Shape, Vec2 } from './types'
+import { DEFAULT_COLOR, DEFAULT_WALL_THICKNESS, docGrids, docLabels, docZones } from './types'
+import type { GridDef, LabelDef, LayoutDocument, Shape, Vec2, ZoneDef } from './types'
+import { WORLD_ID, zoneNameProblem } from './zones'
 
 export const FILE_FORMAT = 'greybox-layout'
-export const FILE_VERSION = 4
+export const FILE_VERSION = 5
 
 const DOCUMENT_KEYS = new Set([
   'format',
@@ -14,10 +15,14 @@ const DOCUMENT_KEYS = new Set([
   'gridSize',
   'grids',
   'activeGrid',
+  'zones',
+  'activeZone',
+  'hiddenZones',
   'labels',
   'shapes',
 ])
 const GRID_KEYS = new Set(['id', 'name', 'height', 'on'])
+const ZONE_KEYS = new Set(['id', 'name'])
 const LABEL_KEYS = new Set(['id', 'name', 'footprint', 'width', 'depth', 'height'])
 const SHAPE_KEYS = new Set([
   'id',
@@ -26,6 +31,7 @@ const SHAPE_KEYS = new Set([
   'room',
   'label',
   'grid',
+  'zone',
   'position',
   'rotation',
   'footprint',
@@ -58,6 +64,8 @@ export function serializeLayout(doc: LayoutDocument): string {
     ...(grid.on !== undefined ? { on: grid.on } : {}),
     ...grid.extra,
   }))
+  const zones = docZones(doc).map((zone) => ({ id: zone.id, name: zone.name, ...zone.extra }))
+  const hidden = doc.hiddenZones ?? []
   const out = {
     format: FILE_FORMAT,
     version: FILE_VERSION,
@@ -67,6 +75,10 @@ export function serializeLayout(doc: LayoutDocument): string {
     // not on the shapes that are on it.
     ...(grids.length > 0 ? { grids } : {}),
     ...(doc.activeGrid !== undefined ? { activeGrid: doc.activeGrid } : {}),
+    // World is built in too: never written as a zone, as the active zone, or on its shapes.
+    ...(zones.length > 0 ? { zones } : {}),
+    ...(doc.activeZone !== undefined ? { activeZone: doc.activeZone } : {}),
+    ...(hidden.length > 0 ? { hiddenZones: hidden } : {}),
     ...(labels.length > 0 ? { labels } : {}),
     shapes: doc.shapes.map((shape) => ({
       id: shape.id,
@@ -75,6 +87,7 @@ export function serializeLayout(doc: LayoutDocument): string {
       ...(shape.role === 'room' && shape.room ? { room: shape.room } : {}),
       ...(shape.label !== undefined ? { label: shape.label } : {}),
       ...(shape.grid !== undefined ? { grid: shape.grid } : {}),
+      ...(shape.zone !== undefined ? { zone: shape.zone } : {}),
       position: shape.position,
       rotation: shape.rotation,
       footprint: normalizeClockwise(shape.footprint),
@@ -136,6 +149,21 @@ function parseGrid(raw: unknown, where: string, earlier: GridDef[]): GridDef | s
   const extra = unknownFields(raw, GRID_KEYS)
   if (extra) grid.extra = extra
   return grid
+}
+
+/** Returns the parsed zone, or a string saying what is wrong with it. */
+function parseZone(raw: unknown, where: string, earlier: ZoneDef[]): ZoneDef | string {
+  if (!isRecord(raw)) return `${where} must be an object`
+  if (typeof raw.id !== 'string' || raw.id === '') return `${where}.id must be a non-empty string`
+  if (raw.id === WORLD_ID) return `${where}.id "${WORLD_ID}" is kept for the built-in zone`
+  if (earlier.some((z) => z.id === raw.id)) return `${where}.id "${raw.id}" is used more than once`
+  if (typeof raw.name !== 'string') return `${where}.name must be text`
+  const nameProblem = zoneNameProblem(raw.name, earlier)
+  if (nameProblem) return `${where}.name: ${nameProblem}`
+  const zone: ZoneDef = { id: raw.id, name: raw.name.trim() }
+  const extra = unknownFields(raw, ZONE_KEYS)
+  if (extra) zone.extra = extra
+  return zone
 }
 
 /** Returns the parsed label, or a string saying what is wrong with it. */
@@ -200,6 +228,9 @@ function parseShape(raw: unknown, where: string): Shape | string {
   if (raw.grid !== undefined && typeof raw.grid !== 'string') {
     return `${where}.grid must be the id of a grid`
   }
+  if (raw.zone !== undefined && typeof raw.zone !== 'string') {
+    return `${where}.zone must be the id of a zone`
+  }
   const isRoom = raw.role === 'room'
   let wallThickness = DEFAULT_WALL_THICKNESS
   if (isRoom && raw.room !== undefined) {
@@ -236,6 +267,7 @@ function parseShape(raw: unknown, where: string): Shape | string {
   if (raw.label !== undefined) shape.label = raw.label
   // A shape on Ground names no grid; one that spells it out means the same.
   if (raw.grid !== undefined && raw.grid !== GROUND_ID) shape.grid = raw.grid
+  if (raw.zone !== undefined && raw.zone !== WORLD_ID) shape.zone = raw.zone
   const extra = unknownFields(raw, SHAPE_KEYS)
   if (extra) shape.extra = extra
   return shape
@@ -292,6 +324,25 @@ export function parseLayout(text: string): ParseResult {
     labels.push(parsed)
   }
 
+  if (raw.zones !== undefined && !Array.isArray(raw.zones)) {
+    return { ok: false, error: 'zones must be a list' }
+  }
+  const zones: ZoneDef[] = []
+  const rawZones = (raw.zones as unknown[] | undefined) ?? []
+  for (let i = 0; i < rawZones.length; i++) {
+    const parsed = parseZone(rawZones[i], `zones[${i}]`, zones)
+    if (typeof parsed === 'string') return { ok: false, error: parsed }
+    zones.push(parsed)
+  }
+  if (raw.activeZone !== undefined && raw.activeZone !== WORLD_ID) {
+    if (typeof raw.activeZone !== 'string' || !zones.some((z) => z.id === raw.activeZone)) {
+      return { ok: false, error: `activeZone "${String(raw.activeZone)}" is not a zone in this file` }
+    }
+  }
+  if (raw.hiddenZones !== undefined && !Array.isArray(raw.hiddenZones)) {
+    return { ok: false, error: 'hiddenZones must be a list of zone ids' }
+  }
+
   const shapes: Shape[] = []
   const seen = new Set<string>()
   for (let i = 0; i < raw.shapes.length; i++) {
@@ -304,6 +355,12 @@ export function parseLayout(text: string): ParseResult {
       return {
         ok: false,
         error: `shapes[${i}].label "${parsed.label}" is not a label in this file`,
+      }
+    }
+    if (parsed.zone !== undefined && !zones.some((z) => z.id === parsed.zone)) {
+      return {
+        ok: false,
+        error: `shapes[${i}].zone "${parsed.zone}" is not a zone in this file`,
       }
     }
     if (parsed.grid !== undefined && !grids.some((g) => g.id === parsed.grid)) {
@@ -354,6 +411,15 @@ export function parseLayout(text: string): ParseResult {
   if (typeof raw.activeGrid === 'string' && grids.some((g) => g.id === raw.activeGrid)) {
     doc.activeGrid = raw.activeGrid
   }
+  if (zones.length > 0) doc.zones = zones
+  if (typeof raw.activeZone === 'string' && raw.activeZone !== WORLD_ID) doc.activeZone = raw.activeZone
+  // Hidden zones the file does not have are dropped, and the active zone is never hidden.
+  const known = new Set([WORLD_ID, ...zones.map((z) => z.id)])
+  const active = doc.activeZone ?? WORLD_ID
+  const hidden = ((raw.hiddenZones as unknown[] | undefined) ?? []).filter(
+    (id): id is string => typeof id === 'string' && known.has(id) && id !== active,
+  )
+  if (hidden.length > 0) doc.hiddenZones = [...new Set(hidden)]
   const extra = unknownFields(raw, DOCUMENT_KEYS) ?? {}
   // A file from a newer editor keeps its version number when it is saved again.
   if (raw.version > FILE_VERSION) extra.version = raw.version

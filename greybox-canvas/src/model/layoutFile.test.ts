@@ -41,7 +41,7 @@ const header = { format: 'greybox-layout', version: 1, units: 'cm', gridSize: 10
 
 test('serialize writes header, units and clockwise footprint', () => {
   const json = JSON.parse(serializeLayout(doc))
-  expect(json).toMatchObject({ format: 'greybox-layout', version: 4, units: 'cm', gridSize: 50 })
+  expect(json).toMatchObject({ format: 'greybox-layout', version: 5, units: 'cm', gridSize: 50 })
   expect(json.shapes[0].footprint).toEqual([
     [-400, -10],
     [400, -10],
@@ -247,7 +247,7 @@ const roomDoc: LayoutDocument = {
 
 test('serialize writes version 2 with labels, label links and room settings', () => {
   const json = JSON.parse(serializeLayout(roomDoc))
-  expect(json.version).toBe(4)
+  expect(json.version).toBe(5)
   expect(json.labels).toEqual([tallLabel])
   expect(json.shapes[0].label).toBe('l_t')
   expect(json.shapes[0].room).toEqual({ wallThickness: 25 })
@@ -478,7 +478,7 @@ const gridDoc: LayoutDocument = {
 
 test('serialize writes version 3 with grids, the active grid and shape links', () => {
   const json = JSON.parse(serializeLayout(gridDoc))
-  expect(json.version).toBe(4)
+  expect(json.version).toBe(5)
   expect(json.grids).toEqual([g1])
   expect(json.activeGrid).toBe('g_1')
   expect(json.shapes[0].grid).toBe('g_1')
@@ -603,12 +603,12 @@ const rejected4 = (extra: Record<string, unknown>): string => {
   return r.ok ? '' : r.error
 }
 
-test("serialize writes version 4 and a relative grid's link", () => {
+test("serialize writes version 5 and a relative grid's link", () => {
   const r = file4({ grids: [topGrid], shapes: [crateShape] })
   expect(r.ok).toBe(true)
   if (!r.ok) return
   const json = JSON.parse(serializeLayout(r.doc))
-  expect(json.version).toBe(4)
+  expect(json.version).toBe(5)
   expect(json.grids[0]).toEqual(topGrid)
   expect(Object.keys(json.grids[0])).toEqual(['id', 'name', 'height', 'on'])
 })
@@ -697,4 +697,86 @@ test('a grid far from the ground is read as written', () => {
   // and a layout the editor made must always load.
   const r = file4({ grids: [{ ...g1, height: 2e6 }], shapes: [] })
   expect(r.ok && r.doc.grids![0].height).toBe(2e6)
+})
+
+// --- Version 5: zones ---
+
+const header5 = { ...header, version: 5 }
+const file5 = (extra: Record<string, unknown>) => parseLayout(JSON.stringify({ ...header5, ...extra }))
+const rejected5 = (extra: Record<string, unknown>): string => {
+  const r = file5(extra)
+  expect(r.ok).toBe(false)
+  return r.ok ? '' : r.error
+}
+const hall = { id: 'z_hall', name: 'Hallway' }
+const arena = { id: 'z_arena', name: 'Boss arena' }
+
+test('zones, the active zone, hidden zones and shape zones survive a round trip', () => {
+  const r = file5({
+    zones: [hall, arena],
+    activeZone: 'z_hall',
+    hiddenZones: ['world'],
+    shapes: [
+      { ...boxShape, id: 's_a' },
+      { ...boxShape, id: 's_b', zone: 'z_hall' },
+      { ...boxShape, id: 's_c', zone: 'z_arena' },
+    ],
+  })
+  expect(r.ok).toBe(true)
+  if (!r.ok) return
+  // Read as zones, not carried as fields this editor does not know.
+  expect(r.doc.zones).toEqual([hall, arena])
+  expect(r.doc.shapes[1].zone).toBe('z_hall')
+  expect(r.doc.extra).toBeUndefined()
+  const json = JSON.parse(serializeLayout(r.doc))
+  expect(json.version).toBe(5)
+  expect(json.zones).toEqual([hall, arena])
+  expect(json.activeZone).toBe('z_hall')
+  expect(json.hiddenZones).toEqual(['world'])
+  expect(json.shapes.map((sh: { zone?: string }) => sh.zone)).toEqual([undefined, 'z_hall', 'z_arena'])
+  const again = parseLayout(serializeLayout(r.doc))
+  expect(again.ok && again.doc).toEqual(r.doc)
+})
+
+test('a layout with no zones writes none of the zone keys', () => {
+  const r = file5({ shapes: [boxShape] })
+  expect(r.ok).toBe(true)
+  if (!r.ok) return
+  const json = JSON.parse(serializeLayout(r.doc))
+  expect('zones' in json || 'activeZone' in json || 'hiddenZones' in json).toBe(false)
+  expect('zone' in json.shapes[0]).toBe(false)
+})
+
+test('a version 4 file opens with every shape in World', () => {
+  const r = file4({ shapes: [boxShape] })
+  expect(r.ok).toBe(true)
+  if (!r.ok) return
+  expect(r.doc.zones).toBeUndefined()
+  expect(r.doc.shapes[0].zone).toBeUndefined()
+})
+
+test('zone import checks name the item', () => {
+  expect(rejected5({ zones: 'x', shapes: [] })).toContain('zones must be a list')
+  expect(rejected5({ zones: [{ id: '', name: 'A' }], shapes: [] })).toContain('zones[0].id')
+  expect(rejected5({ zones: [{ id: 'world', name: 'A' }], shapes: [] })).toContain('zones[0].id')
+  expect(rejected5({ zones: [hall, { ...hall }], shapes: [] })).toContain('zones[1].id')
+  expect(rejected5({ zones: [hall, { id: 'z_2', name: 'hallway' }], shapes: [] })).toContain('zones[1].name')
+  expect(rejected5({ zones: [{ id: 'z_w', name: 'World' }], shapes: [] })).toContain('zones[0].name')
+  expect(rejected5({ zones: [hall], shapes: [{ ...boxShape, zone: 'z_nope' }] })).toContain('shapes[0].zone')
+  expect(rejected5({ zones: [hall], activeZone: 'z_nope', shapes: [] })).toContain('activeZone')
+})
+
+test('zone import repairs: an unknown hidden zone is dropped, a hidden active zone is shown', () => {
+  const r = file5({ zones: [hall], activeZone: 'z_hall', hiddenZones: ['z_hall', 'z_gone', 'world'], shapes: [] })
+  expect(r.ok).toBe(true)
+  if (!r.ok) return
+  expect(r.doc.hiddenZones).toEqual(['world'])
+  expect(r.doc.activeZone).toBe('z_hall')
+})
+
+test('a zone keeps fields this editor does not know', () => {
+  const r = file5({ zones: [{ ...hall, dataLayerAsset: '/Game/DL_Hallway' }], shapes: [] })
+  expect(r.ok).toBe(true)
+  if (!r.ok) return
+  expect(JSON.parse(serializeLayout(r.doc)).zones[0].dataLayerAsset).toBe('/Game/DL_Hallway')
 })
