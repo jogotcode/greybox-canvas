@@ -254,11 +254,15 @@ export function makeShape(
 let messageTimer: ReturnType<typeof setTimeout> | undefined
 
 /**
- * The layouts on either side of a placement. Undo and redo usually carry the grid being worked
- * on across, because it is a view setting; a placement switched grid itself, so undoing it goes
- * back to the grid it was made from, and redoing it to the grid it landed on.
+ * Undo and redo usually carry the grid being worked on across, because it is a view setting. A
+ * placement switched grid itself, so undoing it goes back to the grid it was made from, and
+ * redoing it to the grid it landed on. These mark the entries of the undo history that are the
+ * two sides of a placement: one in `past` that an undo of the placement returns to, one in
+ * `future` that a redo of it returns to. The mark is moved to whichever layout takes the
+ * entry's place each time the step is undone or redone, so it holds however many times round.
  */
-const ownActive = new WeakSet<LayoutDocument>()
+const placedBefore = new WeakSet<LayoutDocument>()
+const placedAfter = new WeakSet<LayoutDocument>()
 
 /** What the layout and redo stack were when the current gesture began. */
 let gesture: { doc: LayoutDocument; future: LayoutDocument[] } | null = null
@@ -378,11 +382,15 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
 
   /**
    * The layout to go back or forward to in the undo history, with the grid being worked on
-   * carried over from the current one, or, for either side of a placement, its own.
+   * carried over from the current one, or, when the step is a placement, its own.
    */
-  const historyStep = (stored: LayoutDocument, current: LayoutDocument): LayoutDocument => {
+  const historyStep = (
+    stored: LayoutDocument,
+    current: LayoutDocument,
+    placement: boolean,
+  ): LayoutDocument => {
     const target = { ...stored, gridSize: current.gridSize }
-    return ownActive.has(stored)
+    return placement
       ? withActiveGrid(target, resolveActive(target, activeGrid(stored)))
       : carryActive(target, current)
   }
@@ -600,7 +608,12 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       if (past.length === 0 || gestureActive) return
       // The grid size and the active grid are view settings, not part of history, so they
       // carry over. If the active grid does not exist back then, the next one below takes over.
-      const previous = historyStep(past[past.length - 1], doc)
+      const stored = past[past.length - 1]
+      const placement = placedBefore.has(stored)
+      const previous = historyStep(stored, doc, placement)
+      // The layout being left goes to the redo list: mark it if this step is a placement.
+      if (placement) placedAfter.add(doc)
+      else placedAfter.delete(doc)
       const kept = onActive(previous, selection)
       set({
         doc: previous,
@@ -616,7 +629,12 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     redo: () => {
       const { past, future, doc, selection, gestureActive } = get()
       if (future.length === 0 || gestureActive) return
-      const next = historyStep(future[0], doc)
+      const stored = future[0]
+      const placement = placedAfter.has(stored)
+      const next = historyStep(stored, doc, placement)
+      // The layout being left goes back to the undo list: mark it if this step is a placement.
+      if (placement) placedBefore.add(doc)
+      else placedBefore.delete(doc)
       const kept = onActive(next, selection)
       set({
         doc: next,
@@ -825,8 +843,9 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       const next = withActiveGrid({ ...withGrids, shapes: [...doc.shapes, placed] }, target.id)
       if (!commit(next, [id])) return null
       const after = get()
-      ownActive.add(after.doc)
-      ownActive.add(after.past[after.past.length - 1])
+      // Only the entry this placement put in the undo list is marked: a later step that starts
+      // from the new layout is not a placement and carries the grid as usual.
+      placedBefore.add(after.past[after.past.length - 1])
       set({ selection: [id] })
       return id
     },

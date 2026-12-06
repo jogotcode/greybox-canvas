@@ -1517,3 +1517,62 @@ test('the Pen forgets its surface when its points are cleared', () => {
   s().setTool('select')
   expect(s().penSurface).toBeNull()
 })
+
+// --- Undo and redo of a placement, more than once (review finding) ---
+
+test('undo and redo of a placement go to the right grid every time round', () => {
+  const l1 = s().addGrid({ name: 'Level 1', height: 300 })!
+  const l2 = s().addGrid({ name: 'Level 2', height: 600 })!
+  s().setActiveGrid(l2)
+  const platform = s().addShape(crateAt([0, 0]))
+  s().setActiveGrid(l1)
+  const id = s().placeOn(makeShape({ position: [0, 0], footprint: square(50) }), {
+    kind: 'top',
+    shapeId: platform,
+  })!
+  const top = gridOn(s().doc, platform)!.id
+  for (let round = 0; round < 3; round++) {
+    s().undo()
+    expect(activeGrid(s().doc).id).toBe(l1)
+    s().redo()
+    expect(activeGrid(s().doc).id).toBe(top)
+    expect(s().doc.shapes.some((sh) => sh.id === id)).toBe(true)
+  }
+})
+
+test('a placement on a top that already had its grid undoes to the grid the user was on, every time', () => {
+  const crate = s().addShape(crateAt([0, 0]))
+  s().buildOnTop(crate)
+  s().setActiveGrid(GROUND_ID)
+  s().placeOn(makeShape({ position: [0, 0], footprint: square(50) }), { kind: 'top', shapeId: crate })
+  for (let round = 0; round < 2; round++) {
+    s().undo()
+    expect(activeGrid(s().doc).id).toBe(GROUND_ID)
+    s().redo()
+    expect(activeGrid(s().doc).id).toBe(gridOn(s().doc, crate)!.id)
+  }
+})
+
+test('changing the cell size between undo and redo keeps the placement on its own grid', () => {
+  const crate = s().addShape(crateAt([0, 0]))
+  const id = s().placeOn(makeShape({ position: [0, 0], footprint: square(50) }), {
+    kind: 'top',
+    shapeId: crate,
+  })!
+  s().setGridSize(50)
+  s().undo()
+  expect(activeGrid(s().doc).id).toBe(GROUND_ID)
+  s().setGridSize(25)
+  s().redo()
+  expect(activeGrid(s().doc).id).toBe(gridOn(s().doc, crate)!.id)
+  expect(s().doc.shapes.some((sh) => sh.id === id)).toBe(true)
+})
+
+test('undoing a step that came after a placement keeps the user on the grid they are on', () => {
+  const crate = s().addShape(crateAt([0, 0]))
+  s().placeOn(makeShape({ position: [0, 0], footprint: square(50) }), { kind: 'top', shapeId: crate })
+  s().nudgeSelection(100, 0)
+  s().setActiveGrid(GROUND_ID)
+  s().undo()
+  expect(activeGrid(s().doc).id).toBe(GROUND_ID)
+})
