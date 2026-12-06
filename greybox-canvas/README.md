@@ -164,8 +164,28 @@ on it, and you are switched onto it, so the new shape is selected and shows.
   3D outline lies on its top, and the status bar says where it goes ("Places on Top of Crate").
 - Placing and the grid it made are one undo step, and undo puts you back on the grid you were on.
 - **Lock to grid**, in the toolbar, turns this off: every new shape goes on the grid you are on,
-  as with Build on top's old way of working. The browser remembers it. **Shift** held at the
-  press does the opposite of the button, for that press.
+  as before. The browser remembers it. **Shift** held at the press does the opposite of the
+  button, for that press.
+
+### Building off a side in 3D
+
+With the Shape tool in the 3D view, press on the side of a shape (a block's side, or a room
+wall's outside or inside) and the new shape is drawn against that side:
+
+- Its back edge sits flush on the side, starting where you pressed. There is no gap or overlap,
+  whatever angle the side is at.
+- Drag **along** the side for its length, either way, and **away** from it for its depth.
+  Dragging into the shape gives the smallest depth. A click gives 100 x 100 cm.
+- Length and depth snap to whole cells, and the start moves along the side in whole cells from
+  its corner, so pieces built along one wall line up. Alt sizes freely and starts where you
+  pressed.
+- The new shape is turned to match the side, and stands on the open floor. A preset's bottom
+  edge, as drawn in the shape list, goes against the side, so a triangle points away from it.
+- The outline before you press, and while you drag, is the shape you will get, and the status
+  bar says "Places on Ground, against Wall".
+- Lock to grid, or Shift, turns this off: the shape is drawn on the grid as usual, not turned.
+- Its rotation in the panel is kept between -45 and 45 degrees; against a wall at 120 degrees it
+  reads 30. The shape in the level is the same either way.
 
 ## 3D view
 
