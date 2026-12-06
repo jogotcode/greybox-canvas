@@ -96,6 +96,8 @@ export interface SideHit {
   shapeId: string
   point: Vec2
   normal: Vec2
+  /** How high up the face it was met. */
+  height: number
 }
 
 /** A top must be this much above the open floor to count, so float noise cannot decide it. */
@@ -138,7 +140,12 @@ export function surfaceAlongRay(
   ) {
     return {
       ...floorHit,
-      side: { shapeId: nearest.shapeId, point: nearest.point, normal: nearest.normal },
+      side: {
+        shapeId: nearest.shapeId,
+        point: nearest.point,
+        normal: nearest.normal,
+        height: nearest.height,
+      },
     }
   }
   return floorHit

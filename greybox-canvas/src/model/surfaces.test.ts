@@ -125,7 +125,7 @@ test('3D: a side face above the floor is open floor, and says which side', () =>
   expect(surfaceAlongRay([side], ground, 600)).toEqual({
     surface: { kind: 'floor', gridId: GROUND_ID },
     distance: 600,
-    side: { shapeId: 'c', point: [100, 30], normal: [1, 0] },
+    side: { shapeId: 'c', point: [100, 30], normal: [1, 0], height: 100 },
   })
 })
 

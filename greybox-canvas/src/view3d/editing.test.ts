@@ -690,7 +690,7 @@ test('drawing off a side face: flush against it, as long and as deep as dragged'
   const rig = setup([50, 70])
   const at = placing(rig)
   const [x0, y0] = at(30, 120, 50) // on the face toward the camera
-  const [x1, y1] = at(-180, 350, 0) // 210 along the face, 230 away from it, on the floor
+  const [x1, y1] = at(-180, 350, 50) // 210 along the face, 230 away from it, at the height pressed
   rig.el.fire('pointerdown', { clientX: x0, clientY: y0, buttons: 1 })
   rig.el.fire('pointermove', { clientX: x1, clientY: y1, buttons: 1 })
   rig.el.fire('pointerup', { clientX: x1, clientY: y1 })
@@ -720,4 +720,27 @@ test('with Shift held a side face turns nothing and is plain floor', () => {
   expect(store().placeAim).toBeNull()
   expect(added()[0].rotation).toBe(0)
   expect(bounds(toWorld(added()[0])).min[1]).not.toBe(100)
+})
+
+test('a few pixels of hand movement after pressing a side face is still a click, not a sliver', () => {
+  const rig = setup([50, 70])
+  const at = placing(rig)
+  store().setGridSize(10)
+  const [x, y] = at(30, 120, 50)
+  rig.el.fire('pointerdown', { clientX: x, clientY: y, buttons: 1 })
+  rig.el.fire('pointermove', { clientX: x + 6, clientY: y, buttons: 1 })
+  rig.el.fire('pointerup', { clientX: x + 6, clientY: y })
+  const b = bounds(added()[0].footprint)
+  expect([b.width, b.height]).toEqual([100, 100])
+})
+
+test('dragging along a side face on screen draws along it, measured at the height pressed', () => {
+  const rig = setup([50, 70])
+  const at = placing(rig)
+  const [x0, y0] = at(30, 120, 50)
+  const [x1, y1] = at(-170, 120, 50) // 200 along the face, at the same height on it
+  rig.el.fire('pointerdown', { clientX: x0, clientY: y0, buttons: 1 })
+  rig.el.fire('pointermove', { clientX: x1, clientY: y1, buttons: 1 })
+  rig.el.fire('pointerup', { clientX: x1, clientY: y1 })
+  expect(bounds(toWorld(added()[0]))).toMatchObject({ min: [-100, 120], max: [100, 220] })
 })

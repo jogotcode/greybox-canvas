@@ -84,10 +84,15 @@ interface PlaceDrag {
   side: Side | null
 }
 
-/** A side face built off: its edge, the point on it pressed, and the name of its shape. */
+/**
+ * A side face built off: its edge, the point on it pressed and how high up, and the name of its
+ * shape. The drag is read on the level plane at that height, so a pointer that has not moved has
+ * not dragged, and a pointer moved along the face on screen draws along it.
+ */
 interface Side {
   edge: FaceEdge
   press: Vec2
+  height: number
   name: string
 }
 
@@ -201,7 +206,14 @@ export function attachEditing(
     if (found.side) {
       const shape = doc.shapes.find((sh) => sh.id === found.side?.shapeId)
       const edge = shape ? faceEdge(shape, found.side.point, found.side.normal) : null
-      if (shape && edge) side = { edge, press: found.side.point, name: shape.name?.trim() || 'shape' }
+      if (shape && edge) {
+        side = {
+          edge,
+          press: found.side.point,
+          height: found.side.height,
+          name: shape.name?.trim() || 'shape',
+        }
+      }
     }
     return { surface: found.surface, height, point, side }
   }
@@ -363,8 +375,9 @@ export function attachEditing(
     }
     const ray = level.rayAt(e.clientX, e.clientY)
     if (drag.kind === 'place') {
-      // Where the ray does not meet the plane, the far end stays where it last was.
-      const hit = hitLevelPlane(ray, drag.planeHeight)
+      // Where the ray does not meet the plane, the far end stays where it last was. A drag off a
+      // side face is read at the height the face was pressed at.
+      const hit = hitLevelPlane(ray, drag.side ? drag.side.height : drag.planeHeight)
       if (hit) {
         drag.last = hit
         drag.endFree = e.altKey
@@ -374,7 +387,7 @@ export function attachEditing(
       level.setOutline(markOf(placement, drag.planeHeight, true))
       setReadout({
         text: placement.size,
-        at: level.screenPoint(drag.last[0], drag.last[1], drag.planeHeight),
+        at: level.screenPoint(drag.last[0], drag.last[1], drag.side ? drag.side.height : drag.planeHeight),
       })
       return
     }
