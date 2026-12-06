@@ -179,7 +179,9 @@ wall's outside or inside) and the new shape is drawn against that side:
 - Length and depth snap to whole cells, and the start moves along the side in whole cells from
   its corner, so pieces built along one wall line up. Alt sizes freely and starts where you
   pressed.
-- The new shape is turned to match the side, and stands on the open floor. A preset's bottom
+- The new shape is turned to match the side, and goes on the same grid as the shape built off,
+  level with that shape's bottom, so pieces built off a raised ledge or a shape on a top stay up
+  with it. The side you are building off is shaded yellow while you aim and drag. A preset's bottom
   edge, as drawn in the shape list, goes against the side, so a triangle points away from it.
 - The outline before you press, and while you drag, is the shape you will get, and the status
   bar says "Places on Ground, against Wall".

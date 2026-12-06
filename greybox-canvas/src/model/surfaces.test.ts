@@ -132,3 +132,10 @@ test('3D: a side face above the floor is open floor, and says which side', () =>
 test('3D: a room floor is never a side', () => {
   expect(surfaceAlongRay([hit({ kind: 'floor', facingUp: false, height: 20, point: [0, 0], normal: [1, 0] })], ground, 600)?.side).toBeUndefined()
 })
+
+test('3D: a side face is reported even when the floor is out of reach', () => {
+  const side = hit({ facingUp: false, point: [100, 30], normal: [1, 0], distance: 450 })
+  const found = surfaceAlongRay([side], ground, null)
+  expect(found?.side).toEqual({ shapeId: 'c', point: [100, 30], normal: [1, 0], height: 100 })
+  expect(found?.distance).toBe(450)
+})

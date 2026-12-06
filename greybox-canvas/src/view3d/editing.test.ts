@@ -799,3 +799,38 @@ test('no face is outlined over a top, with Shift, or when the pointer leaves', (
   rig.el.fire('pointerleave', {})
   expect(rig.log.faces.at(-1)).toBeNull()
 })
+
+// --- Building off a side lands on the face's own grid, level with its shape ---
+
+test("building off a raised shape's side puts the new shape level with it, not on the ground", () => {
+  const rig = setup([50, 70], { elevation: 300 })
+  const at = placing(rig)
+  const [x, y] = at(30, 120, 350) // on the face toward the camera, half way up the raised block
+  rig.el.fire('pointermove', { clientX: x, clientY: y, buttons: 0 })
+  expect(rig.log.marks.at(-1)?.height).toBe(300)
+  rig.el.fire('pointerdown', { clientX: x, clientY: y, buttons: 1 })
+  rig.el.fire('pointerup', { clientX: x, clientY: y })
+  const placed = added()[0]
+  expect(placed.elevation).toBe(300)
+  expect(placed.grid).toBeUndefined() // the block is on Ground, raised
+  expect(bounds(toWorld(placed)).min[1]).toBe(120)
+})
+
+test("building off the side of a shape on a top grid puts the new shape on that grid and switches to it", () => {
+  const rig = setup([50, 70])
+  // A crate on top of the block: on the block's top grid, 100 up.
+  const top = store().buildOnTop(rig.id)!
+  const crate = store().addShape(makeShape({ position: [50, 70], footprint: SQUARE, height: 100, name: 'Crate' }))
+  store().setActiveGrid('ground')
+  const at = placing(rig)
+  const [x, y] = at(30, 120, 150) // the crate's face toward the camera
+  rig.el.fire('pointermove', { clientX: x, clientY: y, buttons: 0 })
+  expect(store().placeAim?.text).toBe('Places on Top of shape, against Crate')
+  rig.el.fire('pointerdown', { clientX: x, clientY: y, buttons: 1 })
+  rig.el.fire('pointerup', { clientX: x, clientY: y })
+  const placed = store().doc.shapes.at(-1)!
+  expect(placed.id).not.toBe(crate)
+  expect(placed.grid).toBe(top)
+  expect(placed.elevation).toBe(100)
+  expect(activeGrid(store().doc).id).toBe(top)
+})

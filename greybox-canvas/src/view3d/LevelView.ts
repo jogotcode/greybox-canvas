@@ -103,6 +103,16 @@ export class LevelView {
   private markKey = ''
   /** The outline of the side face a new shape is being built off. Never a solid. */
   private readonly faceMark: THREE.LineLoop
+  /** A see-through fill over that face, so it stands out from the shape's own edges. */
+  private readonly faceFill: THREE.Mesh
+  private readonly faceFillMaterial = new THREE.MeshBasicMaterial({
+    color: ACCENT,
+    transparent: true,
+    opacity: 0.5,
+    depthTest: false,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  })
   private faceKey = ''
   private readonly arrowProxy: THREE.Mesh
   private readonly raycaster = new THREE.Raycaster()
@@ -173,7 +183,11 @@ export class LevelView {
     this.faceMark.visible = false
     this.faceMark.renderOrder = 9
     this.faceMark.frustumCulled = false
-    this.scene.add(this.hoverOutline, this.mark, this.faceMark, this.arrow)
+    this.faceFill = new THREE.Mesh(new THREE.BufferGeometry(), this.faceFillMaterial)
+    this.faceFill.visible = false
+    this.faceFill.renderOrder = 8
+    this.faceFill.frustumCulled = false
+    this.scene.add(this.hoverOutline, this.mark, this.faceFill, this.faceMark, this.arrow)
 
     this.cache = new MeshCache<Built>(
       (shape) => this.build(shape),
@@ -326,11 +340,18 @@ export class LevelView {
     if (key === this.faceKey) return
     this.faceKey = key
     this.faceMark.visible = face !== null
+    this.faceFill.visible = face !== null
     if (face) {
+      const corners = face.map(([x, height, y]) => new THREE.Vector3(x, height, y))
       this.faceMark.geometry.dispose()
-      this.faceMark.geometry = new THREE.BufferGeometry().setFromPoints(
-        face.map(([x, height, y]) => new THREE.Vector3(x, height, y)),
-      )
+    this.faceFill.geometry.dispose()
+    this.faceFillMaterial.dispose()
+      this.faceMark.geometry = new THREE.BufferGeometry().setFromPoints(corners)
+      this.faceFill.geometry.dispose()
+      // Two triangles across the four corners.
+      this.faceFill.geometry = new THREE.BufferGeometry().setFromPoints([
+        corners[0], corners[1], corners[2], corners[0], corners[2], corners[3],
+      ])
     }
     this.requestRender()
   }

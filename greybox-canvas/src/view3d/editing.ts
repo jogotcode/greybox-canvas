@@ -1,6 +1,6 @@
 import { dimensionText, formatCm } from '../model/format'
 import { bounds, toWorld } from '../model/geometry'
-import { activeGrid } from '../model/grids'
+import { activeGrid, gridById, gridIdOf } from '../model/grids'
 import { faceEdge, placementOffFace } from '../model/sides'
 import type { FaceEdge } from '../model/sides'
 import { lockedFor, openFloor, surfaceAlongRay, surfaceHeight, surfaceText } from '../model/surfaces'
@@ -96,6 +96,11 @@ interface Side {
   name: string
   /** The outline of the whole face, for the second marker. */
   face: FaceMark
+  /**
+   * The new shape's elevation above the grid it lands on: it stands on the same grid as the
+   * shape built off, level with that shape's bottom.
+   */
+  elevation: number
 }
 
 /** The four corners of a face: its edge, from the shape's bottom to its top. */
@@ -218,21 +223,31 @@ export function attachEditing(
       ray.origin[2] + ray.direction[2] * found.distance,
     ]
     // Built off a side face: the edge it stands on, and the point on it that was pressed.
-    let side: Side | null = null
     if (found.side) {
       const shape = doc.shapes.find((sh) => sh.id === found.side?.shapeId)
       const edge = shape ? faceEdge(shape, found.side.point, found.side.normal) : null
       if (shape && edge) {
-        side = {
+        const grid = gridById(doc, gridIdOf(shape))
+        const gridHeight = grid && grid.id !== 'ground' ? grid.height : 0
+        const side: Side = {
           edge,
           press: found.side.point,
           height: found.side.height,
           name: shape.name?.trim() || 'shape',
           face: faceCorners(edge, shape.elevation, shape.elevation + shape.height),
+          elevation: Math.round((shape.elevation - gridHeight) * 1000) / 1000 + 0,
+        }
+        // Built off a side, the new shape goes on that shape's own grid, level with its
+        // bottom, not on the open floor below.
+        return {
+          surface: { kind: 'floor', gridId: gridIdOf(shape) },
+          height: shape.elevation,
+          point: hitLevelPlane(ray, shape.elevation) ?? found.side.point,
+          side,
         }
       }
     }
-    return { surface: found.surface, height, point, side }
+    return { surface: found.surface, height, point, side: null }
   }
 
   /** Whether this view set the store's placeAim, so it only ever clears its own. */
@@ -468,7 +483,13 @@ export function attachEditing(
       if (placement && drag.kind === 'place' && drag.surface) {
         const { position, footprint, rotation } = placement
         store().placeOn(
-          makeShape({ position, footprint, rotation, name: drag.preset.label }),
+          makeShape({
+            position,
+            footprint,
+            rotation,
+            name: drag.preset.label,
+            ...(drag.side ? { elevation: drag.side.elevation } : {}),
+          }),
           drag.surface,
         )
       }

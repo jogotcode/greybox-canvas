@@ -130,16 +130,13 @@ export function surfaceAlongRay(
     return { surface: { kind: 'top', shapeId: nearest.shapeId }, distance: nearest.distance }
   }
   const floorHit = onFloor()
-  // The side of a block or of a room's wall: the shape still lands on the open floor, and the
-  // side it was built off goes with it.
-  if (
-    floorHit &&
-    (nearest.kind === 'block' || nearest.kind === 'wall') &&
-    nearest.point &&
-    nearest.normal
-  ) {
+  // The side of a block or of a room's wall. The new shape is built off it, level with that
+  // shape, so it is reported whether or not the open floor is in reach; the caller decides
+  // where the new shape stands.
+  if ((nearest.kind === 'block' || nearest.kind === 'wall') && nearest.point && nearest.normal) {
     return {
-      ...floorHit,
+      surface: { kind: 'floor', gridId: floor.gridId },
+      distance: floorHit?.distance ?? nearest.distance,
       side: {
         shapeId: nearest.shapeId,
         point: nearest.point,

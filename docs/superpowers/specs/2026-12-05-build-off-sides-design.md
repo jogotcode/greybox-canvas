@@ -92,3 +92,13 @@ Another plain tested function turns the press point, the current point, the edge
 cell size and Alt into the new shape's position, rotation and outline, as `placementBetween`
 does for a normal draw. The placement goes through `placeOn` onto the open floor, with that
 rotation, so it is one undo step. Left to the builder: names and file split.
+
+## Amended, 2026-12-06
+
+The user, trying it: "if I try to create an object on a side face I want that new object to be on
+the same grid as the face I'm working off of ... the new object should be on the same plane as the
+face's object". So the new shape no longer stands on the open floor: it goes on the grid of the
+shape built off, level with that shape's bottom (its elevation above that grid kept), and the
+grid being worked on switches to that grid, as placing on a top does. A side face is used even
+where the open floor is out of reach. They also could not see the face marker, a one-pixel line
+on the shape's own edges; the face now also gets a see-through accent fill.
