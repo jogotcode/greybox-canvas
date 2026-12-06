@@ -1,5 +1,5 @@
 import type { KonvaEventObject } from 'konva/lib/Node'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Line } from 'react-konva'
 import { useOnCancel } from '../hooks/useOnCancel'
 import { placementBetween } from '../model/placement'
@@ -10,6 +10,7 @@ import { DimensionLabel } from './DimensionLabel'
 import { surfaceFor2d, usePlaceAim } from './placeAim'
 import { isToolPress, pointerWorld } from './toolProps'
 import type { ToolProps } from './toolProps'
+import type { Surface } from '../model/surfaces'
 
 /**
  * The Shape tool: drag to place the active preset sized to the drag, or click to place it at the
@@ -20,7 +21,9 @@ export function ShapeTool({ stageRef, scale, spaceHeld }: ToolProps) {
   const [preview, setPreview] = useState<Placement | null>(null)
 
   useOnCancel(() => useLayoutStore.getState().setTool('select'))
-  usePlaceAim(stageRef)
+  // While a drag is held, what it stands on was decided at the press, and the aim says so.
+  const pressedRef = useRef<Surface | null>(null)
+  usePlaceAim(stageRef, () => pressedRef.current)
 
   useEffect(() => {
     const stage = stageRef.current
@@ -36,6 +39,7 @@ export function ShapeTool({ stageRef, scale, spaceHeld }: ToolProps) {
       const altAtPress = e.evt.altKey
       // Where the press is decides what the shape stands on, however far the drag goes.
       const surface = surfaceFor2d(rawStart, e.evt.shiftKey)
+      pressedRef.current = surface
       let rawEnd = rawStart
       let alt = altAtPress
 
@@ -52,6 +56,7 @@ export function ShapeTool({ stageRef, scale, spaceHeld }: ToolProps) {
       const onUp = () => {
         window.removeEventListener('mousemove', onMove)
         window.removeEventListener('mouseup', onUp)
+        pressedRef.current = null
         setPreview(null)
         const placed = between().placement
         useLayoutStore.getState().placeOn(makeShape({ ...placed, name: preset.label }), surface)
