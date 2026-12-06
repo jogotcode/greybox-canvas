@@ -92,3 +92,27 @@ test('faceEdge takes its direction from the outline, not from a slightly-off nor
   const e = faceEdge(shape, at, out)!
   expect(faceAngle(e) - 90 * Math.round(faceAngle(e) / 90)).toBeCloseTo(30, 9)
 })
+
+// --- Review findings ---
+
+test('the Square stays square off a face', () => {
+  const e = faceEdge(block(), [100, 30], [1, 0])!
+  const p = placementOffFace(e, [100, 30], [420, 260], presetById('square'), 100, fixed, true)
+  expect(p.length).toBe(300)
+  expect(p.depth).toBe(300)
+})
+
+test('a click near the end of a face places the shape on that face, over the pressed cell', () => {
+  const e = faceEdge(block(), [100, 65], [1, 0])!
+  const p = placementOffFace(e, [100, 65], [100, 65], rect, 100, fixed, false)
+  expect(bounds(toWorld(p))).toMatchObject({ min: [100, 0], max: [200, 100] })
+})
+
+test('a drag the other way along the face also keeps the pressed point inside the shape', () => {
+  const e = faceEdge(block(), [100, 30], [1, 0])!
+  // 230 back along the face, 120 away from it.
+  const p = placementOffFace(e, [100, 30], [220, -200], rect, 100, fixed, true)
+  const b = bounds(toWorld(p))
+  expect(b.max[1]).toBe(100)
+  expect(b.min[1]).toBe(-100)
+})

@@ -86,8 +86,9 @@ export function faceEdge(shape: Shape, point: Vec2, normal: Vec2): FaceEdge | nu
 /**
  * The shape drawn off a side face, the side-face counterpart of placementBetween.
  *
- * The press point, moved along the face to whole cells from the edge's origin (or left where it
- * is when free), is where the shape starts, its back edge on the face. Its length is how far the
+ * The shape starts at the cell line, counted in whole cells from the edge's origin, on the near
+ * side of the press point in the way the shape runs (or at the press point itself when free),
+ * its back edge on the face, so the pressed point is always inside it. Its length is how far the
  * drag went along the face, either way; its depth how far it went away from the face, or the
  * smallest depth if it went into the shape. Both snap to whole cells, at least one, or when free
  * to 0.1 cm, at least 1. A press that has not been dragged, or not past one cell either way, is
@@ -107,7 +108,6 @@ export function placementOffFace(
   started: boolean,
 ): { position: Vec2; rotation: number; footprint: Vec2[]; length: number; depth: number } {
   const rawStart = dot([press[0] - edge.origin[0], press[1] - edge.origin[1]], edge.along)
-  const start = free.start ? roundFree(rawStart) : snapValue(rawStart, gridSize)
   const drag: Vec2 = [current[0] - press[0], current[1] - press[1]]
   const along = dot(drag, edge.along)
   const away = dot(drag, edge.out)
@@ -115,9 +115,18 @@ export function placementOffFace(
   const settle = (raw: number) =>
     free.end ? Math.max(1, roundFree(raw)) : Math.max(gridSize, snapValue(raw, gridSize))
   const clicked = !started || isClickDrag([0, 0], [along, away], gridSize)
-  const length = clicked ? DEFAULT_SIZE : settle(Math.abs(along))
-  const depth = clicked ? DEFAULT_SIZE : away > 0 ? settle(away) : smallest
+  let length = clicked ? DEFAULT_SIZE : settle(Math.abs(along))
+  let depth = clicked ? DEFAULT_SIZE : away > 0 ? settle(away) : smallest
+  // A square stays square, as when it is drawn on the grid.
+  if (preset.lockAspect) length = depth = Math.max(length, depth)
   const direction = clicked || along >= 0 ? 1 : -1
+  // The start is the cell line on the near side of the pressed point, in the way the shape
+  // runs, so the pressed point is always inside the shape: near the end of a face the shape
+  // stays on the face instead of starting at or past its end.
+  const cells = rawStart / gridSize
+  const start = free.start
+    ? roundFree(rawStart)
+    : (direction > 0 ? Math.floor(cells + 1e-9) : Math.ceil(cells - 1e-9)) * gridSize + 0
   // In the face's own frame: x along the face from the origin, y into the face, so the shape
   // spans from -depth to 0 across and its back edge, y = 0, is on the face.
   const centre: Vec2 = [start + (direction * length) / 2, -depth / 2]

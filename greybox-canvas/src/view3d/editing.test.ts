@@ -697,7 +697,8 @@ test('drawing off a side face: flush against it, as long and as deep as dragged'
   const placed = added()[0]
   expect(placed.elevation).toBe(0)
   expect(placed.rotation).toBe(0)
-  expect(bounds(toWorld(placed))).toMatchObject({ min: [-200, 120], max: [0, 320] })
+  // The pressed point, 70 along the face from its corner at x = 100, lies in the first cell.
+  expect(bounds(toWorld(placed))).toMatchObject({ min: [-100, 120], max: [100, 320] })
 })
 
 test('the hint off a side face lies flush against it and says so', () => {
@@ -706,7 +707,7 @@ test('the hint off a side face lies flush against it and says so', () => {
   const [x, y] = at(30, 100, 50)
   rig.el.fire('pointermove', { clientX: x, clientY: y, buttons: 0 })
   const mark = rig.log.marks.at(-1)!
-  expect(bounds(mark.points)).toMatchObject({ min: [-100, 100], max: [0, 200] })
+  expect(bounds(mark.points)).toMatchObject({ min: [0, 100], max: [100, 200] })
   expect(store().placeAim?.text).toMatch(/against/)
 })
 
