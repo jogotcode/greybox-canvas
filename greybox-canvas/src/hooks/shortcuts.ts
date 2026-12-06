@@ -49,7 +49,7 @@ export function keyIsForCanvas(e: { target: unknown }): boolean {
   const tag = tagOf(e.target)
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return false
   const store = useLayoutStore.getState()
-  return !store.labelMenuOpen && !store.gridMenuOpen
+  return !store.labelMenuOpen && !store.gridMenuOpen && !store.zoneMenuOpen
 }
 
 /**
@@ -109,7 +109,7 @@ export function handleAppBlur(): void {
 }
 
 /** Keys that mean something only in the main window and do nothing in the 3D view's own. */
-const NOT_IN_POP_OUT = new Set(['l', 'g', '3', 'p', 'a'])
+const NOT_IN_POP_OUT = new Set(['l', 'g', 'z', '3', 'p', 'a'])
 
 /**
  * Acts on one key press in the 3D view's own window. Most keys do what they do in the main
@@ -171,10 +171,11 @@ export function handleShortcut(e: ShortcutEvent, ctx: ShortcutContext): void {
   }
   // The Labels pop-out is in front of the canvas. Undo and redo above still work, and Escape
   // closes it; nothing else may reach the shapes behind it, least of all Delete.
-  if (store.labelMenuOpen || store.gridMenuOpen) {
+  if (store.labelMenuOpen || store.gridMenuOpen || store.zoneMenuOpen) {
     if (e.key === 'Escape') {
       store.closeLabelMenu()
       store.closeGridMenu()
+      store.closeZoneMenu()
     }
     return
   }
@@ -196,6 +197,12 @@ export function handleShortcut(e: ShortcutEvent, ctx: ShortcutContext): void {
   if (key === 'f') {
     // F belongs to the 3D view, and only while the pointer is over it.
     if (store.pointerIn3d) store.frameAll()
+    return
+  }
+  if (key === 'z' && !ctrl) {
+    // The Zones pop-out, like the Grids one, focuses its name box as it opens.
+    e.preventDefault()
+    store.openZoneMenu()
     return
   }
   if (key === 'g') {

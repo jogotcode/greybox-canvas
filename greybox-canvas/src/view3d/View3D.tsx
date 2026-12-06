@@ -6,6 +6,22 @@ import { PRESETS, presetById } from '../model/presets'
 import type { Preset } from '../model/presets'
 import type { Shape, Vec2 } from '../model/types'
 import { useLayoutStore } from '../state/layoutStore'
+import type { LayoutState } from '../state/layoutStore'
+import { visibleShapes } from '../model/zones'
+
+/**
+ * The visible shapes, kept as the same list while it holds the same shapes, so the view does not
+ * redraw for nothing: with a zone hidden, visibleShapes makes a new filtered list on every call.
+ */
+let lastVisible: ReturnType<typeof visibleShapes> = []
+function useShallowVisible(state: LayoutState) {
+  const next = visibleShapes(state.doc)
+  if (next.length === lastVisible.length && next.every((sh, i) => sh === lastVisible[i])) {
+    return lastVisible
+  }
+  lastVisible = next
+  return next
+}
 import { PresetIcon } from '../ui/ShapeMenu'
 import { LevelView } from './LevelView'
 import { useEditing } from './useEditing'
@@ -41,7 +57,8 @@ export default function View3D() {
   const viewRef = useRef<LevelView | null>(null)
   const [failed, setFailed] = useState(false)
 
-  const shapes = useLayoutStore((s) => s.doc.shapes)
+  // Shapes in hidden zones are not drawn, picked or framed.
+  const shapes = useLayoutStore(useShallowVisible)
   const selection = useLayoutStore((s) => s.selection)
   const ceilings = useLayoutStore((s) => s.ceilings)
   const activeHeight = useLayoutStore((s) => activeGrid(s.doc).height)
@@ -83,11 +100,11 @@ export default function View3D() {
     fit()
     const state = useLayoutStore.getState()
     view.update({
-      shapes: state.doc.shapes,
+      shapes: visibleShapes(state.doc),
       selection: state.selection,
       ceilings: state.ceilings,
       activeHeight: activeGrid(state.doc).height,
-      arrow: arrowFor(state.doc.shapes, state.selection, state.tool === 'select'),
+      arrow: arrowFor(visibleShapes(state.doc), state.selection, state.tool === 'select'),
     })
     return () => {
       observer.disconnect()

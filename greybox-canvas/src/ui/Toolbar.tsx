@@ -5,6 +5,8 @@ import { GRID_SIZES } from '../model/snap'
 import type { Tool } from '../model/types'
 import { useLayoutStore } from '../state/layoutStore'
 import { GridMenu } from './GridMenu'
+import { ZoneMenu } from './ZoneMenu'
+import { activeZone } from '../model/zones'
 
 interface ToolButton {
   tool: Tool
@@ -26,6 +28,8 @@ export function Toolbar({ children }: { children?: React.ReactNode }) {
   const gridSize = useLayoutStore((s) => s.doc.gridSize)
   const grid = useLayoutStore((s) => activeGrid(s.doc))
   const gridMenuOpen = useLayoutStore((s) => s.gridMenuOpen)
+  const zone = useLayoutStore((s) => activeZone(s.doc))
+  const zoneMenuOpen = useLayoutStore((s) => s.zoneMenuOpen)
   const view3d = useLayoutStore((s) => s.view3d)
   const lockToGrid = useLayoutStore((s) => s.lockToGrid)
   const setTool = useLayoutStore((s) => s.setTool)
@@ -97,6 +101,23 @@ export function Toolbar({ children }: { children?: React.ReactNode }) {
           {grid.name} · {formatCm(grid.height)} cm ▾<kbd>G</kbd>
         </button>
         <GridMenu />
+      </div>
+      <div className="grid-button-wrap">
+        <button
+          type="button"
+          className={zoneMenuOpen ? 'tool active' : 'tool'}
+          aria-haspopup="dialog"
+          aria-expanded={zoneMenuOpen}
+          title="Zones (Z): areas of the level, each a Data Layer in Unreal. New shapes go into the active zone."
+          onClick={() => {
+            const store = useLayoutStore.getState()
+            if (zoneMenuOpen) store.closeZoneMenu()
+            else store.openZoneMenu()
+          }}
+        >
+          Zone: {zone.name} ▾<kbd>Z</kbd>
+        </button>
+        <ZoneMenu />
       </div>
       <button
         type="button"

@@ -268,7 +268,7 @@ export function attachEditing(
     const state = store()
     // With a menu open in the main window, a press here only closes it, as a press outside
     // the menu does there.
-    if (state.labelMenuOpen || state.gridMenuOpen) {
+    if (state.labelMenuOpen || state.gridMenuOpen || state.zoneMenuOpen) {
       state.pick3d(null, false)
       press = null
       e.stopImmediatePropagation()

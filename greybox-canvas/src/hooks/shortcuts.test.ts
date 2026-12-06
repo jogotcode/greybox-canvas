@@ -482,3 +482,32 @@ test('a window taken away no longer counts as the app', () => {
   expect(s().spaceHeld).toBe(false)
   vi.useRealTimers()
 })
+
+// --- Zones ---
+
+test('Z opens the Zones pop-out; Ctrl+Z still undoes', () => {
+  press('z')
+  expect(s().zoneMenuOpen).toBe(true)
+  s().closeZoneMenu()
+  s().addShape(sq())
+  press('z', { ctrlKey: true })
+  expect(s().doc.shapes).toHaveLength(0)
+  expect(s().zoneMenuOpen).toBe(false)
+})
+
+test('with the Zones pop-out open, Escape closes it and other keys do nothing', () => {
+  s().addShape(sq())
+  s().openZoneMenu()
+  press('Delete')
+  expect(s().doc.shapes).toHaveLength(1)
+  expect(keyIsForCanvas({ target: null })).toBe(false)
+  press('Escape')
+  expect(s().zoneMenuOpen).toBe(false)
+})
+
+test('the pop-out window ignores Z', () => {
+  s().setView3d('popped')
+  popOut('z')
+  expect(s().zoneMenuOpen).toBe(false)
+  s().setView3d('closed')
+})

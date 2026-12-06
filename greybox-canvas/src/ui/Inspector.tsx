@@ -17,6 +17,7 @@ import { resizeFromCorner } from '../model/transform'
 import { COLOR_PALETTE, DEFAULT_WALL_THICKNESS } from '../model/types'
 import type { GridDef, LabelDef, Shape } from '../model/types'
 import { formatCm } from '../model/format'
+import { allZones, zoneIdOf } from '../model/zones'
 import { useLayoutStore } from '../state/layoutStore'
 import { EditField } from './EditField'
 import { LabelSection } from './LabelSection'
@@ -135,6 +136,45 @@ function GridField({ shapes }: { shapes: Shape[] }) {
         {choices.relative.length > 0 && (
           <optgroup label="On top of a shape">{choices.relative.map(option)}</optgroup>
         )}
+      </select>
+    </label>
+  )
+}
+
+/**
+ * Which zone the selected shapes are in, as a dropdown: "Mixed" when they differ. Choosing one
+ * moves them all into it, as one undo step.
+ */
+function ZoneField({ shapes }: { shapes: Shape[] }) {
+  const doc = useLayoutStore((s) => s.doc)
+  const ids = new Set(shapes.map((sh) => zoneIdOf(sh)))
+  const value = ids.size === 1 ? [...ids][0] : 'mixed'
+  return (
+    <label className="field">
+      <span>Zone</span>
+      <select
+        className="wide"
+        value={value}
+        onChange={(e) => {
+          if (e.target.value === 'mixed') return
+          useLayoutStore.getState().moveToZone(
+            shapes.map((sh) => sh.id),
+            e.target.value,
+          )
+          // Hand the keyboard back to the canvas.
+          e.target.blur()
+        }}
+      >
+        {value === 'mixed' && (
+          <option value="mixed" disabled>
+            Mixed
+          </option>
+        )}
+        {allZones(doc).map((zone) => (
+          <option key={zone.id} value={zone.id}>
+            {zone.name}
+          </option>
+        ))}
       </select>
     </label>
   )
@@ -379,6 +419,7 @@ export function Inspector() {
           {/* The key resets the fields' typed text when another shape is picked or it is renamed. */}
           <ShapeFields key={`${shape.id}:${shape.name ?? ''}`} shape={shape} />
           <GridField shapes={selected} />
+          <ZoneField shapes={selected} />
           <RelativeGridSection shape={shape} />
           <LabelSection shapes={selected} />
         </>
@@ -387,6 +428,7 @@ export function Inspector() {
           <h2>Selection</h2>
           <p className="dim">{selection.length} shapes selected</p>
           <GridField shapes={selected} />
+          <ZoneField shapes={selected} />
           <LabelSection shapes={selected} />
         </>
       ) : (
