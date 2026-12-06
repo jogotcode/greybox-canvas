@@ -1576,3 +1576,134 @@ test('undoing a step that came after a placement keeps the user on the grid they
   s().undo()
   expect(activeGrid(s().doc).id).toBe(GROUND_ID)
 })
+
+// --- Zones ---
+
+const inZone = (id: string) => s().doc.shapes.find((sh) => sh.id === id)?.zone
+
+test('addZone adds a zone, makes it active, one undo step; a bad name is refused', () => {
+  const steps = s().past.length
+  const id = s().addZone('Hallway')!
+  expect(s().doc.zones).toEqual([{ id, name: 'Hallway' }])
+  expect(s().doc.activeZone).toBe(id)
+  expect(s().past.length).toBe(steps + 1)
+  expect(s().addZone('hallway')).toBeNull()
+  expect(s().message).toBe('There is already a zone called Hallway.')
+})
+
+test('new shapes go into the active zone, by addShape and by placeOn', () => {
+  const hall = s().addZone('Hallway')!
+  const a = s().addShape(sq())
+  expect(inZone(a)).toBe(hall)
+  const b = s().placeOn(makeShape({ position: [500, 0], footprint: square(50) }), { kind: 'floor', gridId: GROUND_ID })!
+  expect(inZone(b)).toBe(hall)
+})
+
+test('a duplicate stays in the zone of what it copied', () => {
+  const a = s().addShape(sq())
+  s().addZone('Hallway')
+  s().select([a])
+  const [copy] = s().duplicateShapes([a])
+  expect(inZone(copy)).toBeUndefined()
+})
+
+test('a hidden shape cannot be selected, and hiding a zone drops its shapes from the selection', () => {
+  const a = s().addShape(sq())
+  s().addZone('Hallway')
+  s().setZoneHidden('world', true)
+  s().select([a])
+  expect(s().selection).toEqual([])
+  s().setActiveZone('world')
+  s().select([a])
+  expect(s().selection).toEqual([a])
+  const hall = s().doc.zones![0].id
+  s().moveToZone([a], hall)
+  s().select([a])
+  s().setZoneHidden(hall, true)
+  expect(s().selection).toEqual([])
+})
+
+test('the active zone cannot be hidden', () => {
+  const hall = s().addZone('Hallway')!
+  s().setZoneHidden(hall, true)
+  expect(s().doc.hiddenZones).toBeUndefined()
+  expect(s().message).toBe('Make another zone active before hiding this one.')
+})
+
+test('hiding and choosing the active zone are not undo steps', () => {
+  const hall = s().addZone('Hallway')!
+  const steps = s().past.length
+  s().setZoneHidden('world', true)
+  expect(s().doc.hiddenZones).toEqual(['world'])
+  s().setActiveZone('world')
+  // Making World active shows it.
+  expect(s().doc.hiddenZones).toBeUndefined()
+  s().setActiveZone(hall)
+  expect(s().past.length).toBe(steps)
+})
+
+test("undoing a zone's creation falls back to World; redo brings the zone back with World still active", () => {
+  const hall = s().addZone('Hallway')!
+  s().undo()
+  expect(s().doc.zones).toBeUndefined()
+  expect(s().doc.activeZone).toBeUndefined()
+  s().redo()
+  expect(s().doc.zones?.[0].id).toBe(hall)
+  expect(s().doc.activeZone).toBeUndefined()
+})
+
+test('a hidden zone stays hidden when an earlier step is undone', () => {
+  const hall = s().addZone('Hallway')!
+  s().setActiveZone('world')
+  s().addShape(sq())
+  s().setZoneHidden(hall, true)
+  s().undo()
+  expect(s().doc.hiddenZones).toEqual([hall])
+})
+
+test('renameZone renames; deleteZone moves its shapes to World in one undo step', () => {
+  const hall = s().addZone('Hallway')!
+  const a = s().addShape(sq())
+  expect(s().renameZone(hall, 'Corridor')).toBe(true)
+  expect(s().doc.zones?.[0].name).toBe('Corridor')
+  const steps = s().past.length
+  s().deleteZone(hall)
+  expect(inZone(a)).toBeUndefined()
+  expect(s().doc.zones).toBeUndefined()
+  expect(s().past.length).toBe(steps + 1)
+  expect(s().message).toBe('Deleted zone Corridor; 1 shape moved to World.')
+  s().undo()
+  expect(inZone(a)).toBe(hall)
+})
+
+test('moveToZone moves shapes in one undo step and says when the zone is hidden', () => {
+  const a = s().addShape(sq())
+  const hall = s().addZone('Hallway')!
+  s().setActiveZone('world')
+  s().setZoneHidden(hall, true)
+  const steps = s().past.length
+  expect(s().moveToZone([a], hall)).toBe(true)
+  expect(inZone(a)).toBe(hall)
+  expect(s().past.length).toBe(steps + 1)
+  expect(s().message).toBe('1 shape moved to Hallway, which is hidden.')
+})
+
+test('deleting a grid says how many of its shapes were hidden', () => {
+  const l2 = s().addGrid({ name: 'Level 2', height: 600 })!
+  s().addShape(sq())
+  const hall = s().addZone('Hallway')!
+  s().addShape(sq())
+  s().setActiveZone('world')
+  s().setZoneHidden(hall, true)
+  s().deleteGrid(l2)
+  expect(s().message).toBe('Deleted grid Level 2 and 2 shapes (1 in hidden zones).')
+})
+
+test('opening the Zones pop-out closes the others', () => {
+  s().openGridMenu()
+  s().openZoneMenu()
+  expect(s().zoneMenuOpen).toBe(true)
+  expect(s().gridMenuOpen).toBe(false)
+  s().openGridMenu()
+  expect(s().zoneMenuOpen).toBe(false)
+})

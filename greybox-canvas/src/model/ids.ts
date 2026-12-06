@@ -23,3 +23,11 @@ export function newGridId(): string {
   }
   return id
 }
+
+export function newZoneId(): string {
+  let id = 'z_'
+  for (let i = 0; i < 12; i++) {
+    id += ALPHABET[Math.floor(Math.random() * ALPHABET.length)]
+  }
+  return id
+}

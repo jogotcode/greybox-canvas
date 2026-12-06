@@ -23,7 +23,7 @@ import {
   withoutGrid,
   wouldLoop,
 } from '../model/grids'
-import { newGridId, newLabelId, newShapeId } from '../model/ids'
+import { newGridId, newLabelId, newShapeId, newZoneId } from '../model/ids'
 import {
   applyLabel,
   isShapeLabel,
@@ -34,6 +34,22 @@ import {
 } from '../model/labels'
 import type { LabelChanges } from '../model/labels'
 import type { Surface } from '../model/surfaces'
+import {
+  WORLD_ID,
+  activeZone,
+  isHidden,
+  moveShapesToZone,
+  resolveZoneView,
+  withActiveZone,
+  withZone,
+  withZoneHidden,
+  withZoneName,
+  withoutZone,
+  zoneById,
+  zoneIdOf,
+  zoneNameProblem,
+} from '../model/zones'
+import { docZones } from '../model/types'
 import type { PresetId } from '../model/presets'
 import {
   DEFAULT_COLOR,
@@ -79,6 +95,8 @@ export interface LayoutState {
   labelMenuOpen: boolean
   /** True while the Grids pop-out is showing. Only one pop-out is open at a time. */
   gridMenuOpen: boolean
+  /** Whether the Zones pop-out is open. */
+  zoneMenuOpen: boolean
   /**
    * Where the 3D view is: not shown, docked beside the 2D canvas, or in a window of its own.
    * Like everything about the 3D view it is a view setting: not in the layout, not in undo.
@@ -163,6 +181,20 @@ export interface LayoutState {
   closeLabelMenu(): void
   openGridMenu(): void
   closeGridMenu(): void
+  openZoneMenu(): void
+  closeZoneMenu(): void
+  /** Adds a zone and makes it active, as one undo step. Returns its id, or null if the name is refused. */
+  addZone(name: string): string | null
+  /** Renames a zone, as one undo step. False if the name is refused. */
+  renameZone(id: string, name: string): boolean
+  /** Deletes a zone, moving its shapes to World, as one undo step. */
+  deleteZone(id: string): void
+  /** Makes a zone the one new shapes go into, and shows it. A view setting, not an undo step. */
+  setActiveZone(id: string): void
+  /** Hides or shows a zone. The active zone cannot be hidden. A view setting, not an undo step. */
+  setZoneHidden(id: string, hidden: boolean): void
+  /** Puts shapes in a zone, as one undo step. */
+  moveToZone(shapeIds: string[], zoneId: string): boolean
   setView3d(mode: 'closed' | 'docked' | 'popped'): void
   /** Opens the 3D view docked, or closes it wherever it is. */
   toggleView3d(): void
@@ -293,7 +325,11 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     for (const sh of next.shapes) {
       if (!ids.has(sh.id)) continue
       const problem = shapeProblem(sh, labels)
-      if (problem) return problem
+      if (!problem) continue
+      // A shape the user cannot see is named by its hidden zone, so the refusal makes sense.
+      const zone = zoneIdOf(sh)
+      if (isHidden(next, zone)) return `${problem} (in ${zoneById(next, zone)?.name ?? 'a zone'}, hidden)`
+      return problem
     }
     return null
   }
@@ -371,8 +407,12 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
   const onActive = (doc: LayoutDocument, ids: string[]) => {
     if (ids.length === 0) return ids
     const active = activeGrid(doc).id
-    const gridOf = new Map(doc.shapes.map((sh) => [sh.id, gridIdOf(sh)]))
-    return ids.filter((id) => gridOf.get(id) === active)
+    const byId = new Map(doc.shapes.map((sh) => [sh.id, sh]))
+    // On the grid being worked on, and in a zone that is not hidden.
+    return ids.filter((id) => {
+      const sh = byId.get(id)
+      return sh !== undefined && gridIdOf(sh) === active && !isHidden(doc, zoneIdOf(sh))
+    })
   }
 
   /** Carries the active grid into a layout taken from history, where it is not recorded. */
@@ -412,6 +452,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     penSurface: null,
     labelMenuOpen: false,
     gridMenuOpen: false,
+    zoneMenuOpen: false,
     view3d: 'closed',
     ceilings: false,
     split: 0.5,
@@ -439,12 +480,15 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       record()
       const { doc } = get()
       const grid = activeGrid(doc)
-      const { grid: _given, ...rest } = shape
+      const { grid: _given, zone: _zone, ...rest } = shape
       const placed: Shape = { ...rest, id }
       if (grid.id !== GROUND_ID) {
         placed.grid = grid.id
         placed.elevation = Math.round((shape.elevation + grid.height) * 1000) / 1000 + 0
       }
+      // A new shape goes into the active zone, which is never hidden.
+      const zone = activeZone(doc).id
+      if (zone !== WORLD_ID) placed.zone = zone
       set({ doc: { ...doc, shapes: [...doc.shapes, placed] }, selection: [id] })
       return id
     },
@@ -610,7 +654,8 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       // carry over. If the active grid does not exist back then, the next one below takes over.
       const stored = past[past.length - 1]
       const placement = placedBefore.has(stored)
-      const previous = historyStep(stored, doc, placement)
+      // The zone view (active zone, hidden zones) carries across, as the active grid does.
+      const previous = resolveZoneView(historyStep(stored, doc, placement), doc)
       // The layout being left goes to the redo list: mark it if this step is a placement.
       if (placement) placedAfter.add(doc)
       else placedAfter.delete(doc)
@@ -631,7 +676,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       if (future.length === 0 || gestureActive) return
       const stored = future[0]
       const placement = placedAfter.has(stored)
-      const next = historyStep(stored, doc, placement)
+      const next = resolveZoneView(historyStep(stored, doc, placement), doc)
       // The layout being left goes back to the undo list: mark it if this step is a placement.
       if (placement) placedBefore.add(doc)
       else placedBefore.delete(doc)
@@ -659,6 +704,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         penSurface: null,
         labelMenuOpen: false,
         gridMenuOpen: false,
+        zoneMenuOpen: false,
         lastRefusal: null,
       })
     },
@@ -681,10 +727,14 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     cancelCurrent: () =>
       set({ cancelToken: get().cancelToken + 1, shapeMenuAt: null, selectedVertex: null }),
 
-    openLabelMenu: () => set({ labelMenuOpen: true, gridMenuOpen: false }),
+    openLabelMenu: () => set({ labelMenuOpen: true, gridMenuOpen: false, zoneMenuOpen: false }),
     closeLabelMenu: () => set({ labelMenuOpen: false }),
-    openGridMenu: () => set({ gridMenuOpen: true, labelMenuOpen: false, shapeMenuAt: null }),
+    openGridMenu: () =>
+      set({ gridMenuOpen: true, labelMenuOpen: false, zoneMenuOpen: false, shapeMenuAt: null }),
     closeGridMenu: () => set({ gridMenuOpen: false }),
+    openZoneMenu: () =>
+      set({ zoneMenuOpen: true, labelMenuOpen: false, gridMenuOpen: false, shapeMenuAt: null }),
+    closeZoneMenu: () => set({ zoneMenuOpen: false }),
 
     setView3d: (view3d) => set({ view3d, ...(view3d === 'docked' ? {} : { pointerIn3d: false }) }),
     toggleView3d: () => get().setView3d(get().view3d === 'closed' ? 'docked' : 'closed'),
@@ -776,10 +826,16 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       if (!grid) return
       const { doc: next, removed } = withoutGrid(doc, id)
       const shapes = removed === 1 ? '1 shape' : `${removed} shapes`
+      // Shapes in hidden zones go too; say how many, since they could not be seen.
+      const kept = new Set(next.shapes.map((sh) => sh.id))
+      const hidden = doc.shapes.filter((sh) => !kept.has(sh.id) && isHidden(doc, zoneIdOf(sh))).length
+      const note = hidden > 0 ? ` (${hidden} in hidden zones)` : ''
       commit(
         next,
         [],
-        removed === 0 ? `Deleted grid ${grid.name}.` : `Deleted grid ${grid.name} and ${shapes}.`,
+        removed === 0
+          ? `Deleted grid ${grid.name}.`
+          : `Deleted grid ${grid.name} and ${shapes}${note}.`,
       )
     },
 
@@ -833,12 +889,14 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         if (!target) return null
       }
       const id = newShapeId()
-      const { grid: _given, ...rest } = shape
+      const { grid: _given, zone: _zone, ...rest } = shape
       const placed: Shape = { ...rest, id }
       if (target.id !== GROUND_ID) {
         placed.grid = target.id
         placed.elevation = Math.round((shape.elevation + target.height) * 1000) / 1000 + 0
       }
+      const zone = activeZone(doc).id
+      if (zone !== WORLD_ID) placed.zone = zone
       const withGrids = grids === docGrids(doc) ? doc : { ...doc, grids }
       const next = withActiveGrid({ ...withGrids, shapes: [...doc.shapes, placed] }, target.id)
       if (!commit(next, [id])) return null
@@ -850,10 +908,82 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       return id
     },
 
+    addZone: (name) => {
+      const { doc } = get()
+      const problem = zoneNameProblem(name, docZones(doc))
+      if (problem) {
+        refuse(problem)
+        return null
+      }
+      const id = newZoneId()
+      return commit(withActiveZone(withZone(doc, { id, name }), id), []) ? id : null
+    },
+
+    renameZone: (id, name) => {
+      const { doc } = get()
+      if (!docZones(doc).some((zone) => zone.id === id)) return false
+      const problem = zoneNameProblem(name, docZones(doc), id)
+      if (problem) return refuse(problem)
+      return commit(withZoneName(doc, id, name), [])
+    },
+
+    deleteZone: (id) => {
+      const { doc } = get()
+      const zone = docZones(doc).find((z) => z.id === id)
+      if (!zone) return
+      const { doc: next, moved } = withoutZone(doc, id)
+      const shapes = moved === 1 ? '1 shape' : `${moved} shapes`
+      commit(
+        next,
+        [],
+        moved === 0
+          ? `Deleted zone ${zone.name}.`
+          : `Deleted zone ${zone.name}; ${shapes} moved to World.`,
+      )
+    },
+
+    setActiveZone: (id) => {
+      const { doc, selection } = get()
+      if (!zoneById(doc, id)) return
+      const next = withActiveZone(doc, id)
+      set({ doc: next, selection: onActive(next, selection) })
+    },
+
+    setZoneHidden: (id, hidden) => {
+      const { doc, selection } = get()
+      if (!zoneById(doc, id)) return
+      if (hidden && activeZone(doc).id === id) {
+        get().showMessage('Make another zone active before hiding this one.')
+        return
+      }
+      const next = withZoneHidden(doc, id, hidden)
+      const kept = onActive(next, selection)
+      set({
+        doc: next,
+        selection: kept,
+        selectedVertex: kept.length === selection.length ? get().selectedVertex : null,
+        labelMenuOpen: kept.length > 0 && get().labelMenuOpen,
+      })
+    },
+
+    moveToZone: (shapeIds, zoneId) => {
+      const { doc } = get()
+      const zone = zoneById(doc, zoneId)
+      if (!zone || shapeIds.length === 0) return false
+      const moved = shapeIds.filter((id) => doc.shapes.some((sh) => sh.id === id))
+      const hidden = isHidden(doc, zoneId)
+      const shapes = moved.length === 1 ? '1 shape' : `${moved.length} shapes`
+      return commit(
+        moveShapesToZone(doc, moved, zoneId),
+        [],
+        hidden ? `${shapes} moved to ${zone.name}, which is hidden.` : undefined,
+      )
+    },
+
     pick3d: (shapeId, additive) => {
       const state = get()
-      if (state.labelMenuOpen || state.gridMenuOpen) {
-        set({ labelMenuOpen: false, gridMenuOpen: false })
+      if (state.labelMenuOpen || state.gridMenuOpen || state.zoneMenuOpen) {
+        set({ labelMenuOpen: false, gridMenuOpen: false, zoneMenuOpen: false })
         return
       }
       if (state.tool !== 'select') {
