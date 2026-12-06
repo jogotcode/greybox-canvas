@@ -109,7 +109,10 @@ export default function View3D() {
   // The mark of what a click would place belongs to the Shape tool with Space up. When either
   // changes by a key, the pointer may not move again to clear it.
   useEffect(() => {
-    if (!placing || spaceHeld) viewRef.current?.setOutline(null)
+    if (!placing || spaceHeld) {
+      viewRef.current?.setOutline(null)
+      viewRef.current?.setFaceOutline(null)
+    }
   }, [placing, spaceHeld])
 
   const pickPreset = (preset: Preset) => {

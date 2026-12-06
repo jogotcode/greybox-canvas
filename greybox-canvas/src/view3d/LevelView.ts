@@ -38,6 +38,12 @@ export interface ToolMark {
   drawing: boolean
 }
 
+/**
+ * The corners of a side face being built off, in order round it, each as x, height and the
+ * layout's y. Drawn as an outline so the user can see which face a new shape will sit against.
+ */
+export type FaceMark = [number, number, number][]
+
 /** What was built for one shape: its meshes, and which of them are ceilings. */
 interface Built {
   shapeId: string
@@ -95,6 +101,9 @@ export class LevelView {
     depthTest: false,
   })
   private markKey = ''
+  /** The outline of the side face a new shape is being built off. Never a solid. */
+  private readonly faceMark: THREE.LineLoop
+  private faceKey = ''
   private readonly arrowProxy: THREE.Mesh
   private readonly raycaster = new THREE.Raycaster()
   private selected = new Set<string>()
@@ -159,7 +168,12 @@ export class LevelView {
     this.mark.visible = false
     this.mark.renderOrder = 9
     this.mark.frustumCulled = false
-    this.scene.add(this.hoverOutline, this.mark, this.arrow)
+    // The face being built off: in the accent colour, over everything, beside the floor mark.
+    this.faceMark = new THREE.LineLoop(new THREE.BufferGeometry(), this.markDrawing)
+    this.faceMark.visible = false
+    this.faceMark.renderOrder = 9
+    this.faceMark.frustumCulled = false
+    this.scene.add(this.hoverOutline, this.mark, this.faceMark, this.arrow)
 
     this.cache = new MeshCache<Built>(
       (shape) => this.build(shape),
@@ -305,6 +319,22 @@ export class LevelView {
     this.requestRender()
   }
 
+  /** Outlines the side face a new shape is being built off, or with null takes it away. */
+  setFaceOutline(face: FaceMark | null): void {
+    if (this.disposed) return
+    const key = face ? JSON.stringify(face) : ''
+    if (key === this.faceKey) return
+    this.faceKey = key
+    this.faceMark.visible = face !== null
+    if (face) {
+      this.faceMark.geometry.dispose()
+      this.faceMark.geometry = new THREE.BufferGeometry().setFromPoints(
+        face.map(([x, height, y]) => new THREE.Vector3(x, height, y)),
+      )
+    }
+    this.requestRender()
+  }
+
   /** Lets the camera respond to the mouse, or not, for the length of a drag that moves a shape. */
   setCameraEnabled(enabled: boolean): void {
     this.controls.enabled = enabled
@@ -338,6 +368,7 @@ export class LevelView {
     this.mark.geometry.dispose()
     this.markHint.dispose()
     this.markDrawing.dispose()
+    this.faceMark.geometry.dispose()
     this.cache.clear()
     for (const material of this.materials.values()) material.dispose()
     this.outlineMaterial.dispose()

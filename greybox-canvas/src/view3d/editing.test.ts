@@ -10,7 +10,7 @@ import { makeShape, useLayoutStore } from '../state/layoutStore'
 import { attachEditing } from './editing'
 import type { EditingView, Readout } from './editing'
 import { geometryFor } from './geometry'
-import type { ToolMark } from './LevelView'
+import type { FaceMark, ToolMark } from './LevelView'
 import { pickHit, pickHits } from './picking'
 import type { Ray } from './rays'
 
@@ -96,7 +96,12 @@ function makeView(cameraAt: [number, number, number], lookAt: [number, number, n
   camera.lookAt(...lookAt)
   camera.updateMatrixWorld()
   const raycaster = new THREE.Raycaster()
-  const log = { camera: [] as boolean[], onArrow: false, marks: [] as (ToolMark | null)[] }
+  const log = {
+    camera: [] as boolean[],
+    onArrow: false,
+    marks: [] as (ToolMark | null)[],
+    faces: [] as (FaceMark | null)[],
+  }
   const view: EditingView = {
     rayAt(x, y): Ray {
       raycaster.setFromCamera(new THREE.Vector2((x / WIDTH) * 2 - 1, 1 - (y / HEIGHT) * 2), camera)
@@ -128,6 +133,9 @@ function makeView(cameraAt: [number, number, number], lookAt: [number, number, n
     setHover() {},
     setOutline(mark) {
       log.marks.push(mark)
+    },
+    setFaceOutline(face) {
+      log.faces.push(face)
     },
     setCameraEnabled(on) {
       log.camera.push(on)
@@ -743,4 +751,51 @@ test('dragging along a side face on screen draws along it, measured at the heigh
   rig.el.fire('pointermove', { clientX: x1, clientY: y1, buttons: 1 })
   rig.el.fire('pointerup', { clientX: x1, clientY: y1 })
   expect(bounds(toWorld(added()[0]))).toMatchObject({ min: [-100, 120], max: [100, 220] })
+})
+
+// --- The face being built off is outlined ---
+
+/** The block from setup([50, 70]) is 100 tall over x 0-100, y 20-120; its face toward the camera is at y = 120. */
+const FRONT_FACE = [
+  [100, 0, 120],
+  [0, 0, 120],
+  [0, 100, 120],
+  [100, 100, 120],
+]
+
+test('hovering a side face outlines the whole face', () => {
+  const rig = setup([50, 70])
+  const at = placing(rig)
+  const [x, y] = at(30, 120, 50)
+  rig.el.fire('pointermove', { clientX: x, clientY: y, buttons: 0 })
+  expect(rig.log.faces.at(-1)).toEqual(FRONT_FACE)
+})
+
+test('the face stays outlined while dragging off it, and goes on release', () => {
+  const rig = setup([50, 70])
+  const at = placing(rig)
+  const [x0, y0] = at(30, 120, 50)
+  const [x1, y1] = at(-180, 350, 50)
+  rig.el.fire('pointermove', { clientX: x0, clientY: y0, buttons: 0 })
+  rig.el.fire('pointerdown', { clientX: x0, clientY: y0, buttons: 1 })
+  rig.el.fire('pointermove', { clientX: x1, clientY: y1, buttons: 1 })
+  expect(rig.log.faces.at(-1)).toEqual(FRONT_FACE)
+  rig.el.fire('pointerup', { clientX: x1, clientY: y1 })
+  expect(rig.log.faces.at(-1)).toBeNull()
+})
+
+test('no face is outlined over a top, with Shift, or when the pointer leaves', () => {
+  const rig = setup([50, 70])
+  const at = placing(rig)
+  const [xs, ys] = at(30, 120, 50)
+  rig.el.fire('pointermove', { clientX: xs, clientY: ys, buttons: 0 })
+  const [xt, yt] = at(50, 70, 100)
+  rig.el.fire('pointermove', { clientX: xt, clientY: yt, buttons: 0 })
+  expect(rig.log.faces.at(-1)).toBeNull()
+  rig.el.fire('pointermove', { clientX: xs, clientY: ys, buttons: 0 })
+  rig.el.fire('pointermove', { clientX: xs, clientY: ys, buttons: 0, shiftKey: true })
+  expect(rig.log.faces.at(-1)).toBeNull()
+  rig.el.fire('pointermove', { clientX: xs, clientY: ys, buttons: 0 })
+  rig.el.fire('pointerleave', {})
+  expect(rig.log.faces.at(-1)).toBeNull()
 })

@@ -12,7 +12,7 @@ import { presetById } from '../model/presets'
 import type { Preset } from '../model/presets'
 import type { Shape, Vec2 } from '../model/types'
 import { makeShape, useLayoutStore } from '../state/layoutStore'
-import type { LevelView, ToolMark } from './LevelView'
+import type { FaceMark, LevelView, ToolMark } from './LevelView'
 import { heightOnAxis, hitLevelPlane, isClick, pressAction } from './rays'
 import type { PressAction, Ray } from './rays'
 
@@ -94,6 +94,22 @@ interface Side {
   press: Vec2
   height: number
   name: string
+  /** The outline of the whole face, for the second marker. */
+  face: FaceMark
+}
+
+/** The four corners of a face: its edge, from the shape's bottom to its top. */
+function faceCorners(edge: FaceEdge, bottom: number, top: number): FaceMark {
+  const [ox, oy] = edge.origin
+  const ex = ox + edge.along[0] * edge.length
+  const ey = oy + edge.along[1] * edge.length
+  const tidyCorner = (v: number) => Math.round(v * 1e6) / 1e6 + 0
+  return [
+    [tidyCorner(ox), bottom, tidyCorner(oy)],
+    [tidyCorner(ex), bottom, tidyCorner(ey)],
+    [tidyCorner(ex), top, tidyCorner(ey)],
+    [tidyCorner(ox), top, tidyCorner(oy)],
+  ]
 }
 
 /** A shape about to be placed: where, turned how far, its outline, and its size for the readout. */
@@ -126,7 +142,7 @@ const tidy = (value: number) => Math.round(value * 1000) / 1000 + 0
 /** The parts of the 3D view that editing needs. */
 export type EditingView = Pick<
   LevelView,
-  'rayAt' | 'hitAt' | 'hitsAt' | 'arrowAt' | 'setHover' | 'setOutline' | 'setCameraEnabled' | 'screenPoint'
+  'rayAt' | 'hitAt' | 'hitsAt' | 'arrowAt' | 'setHover' | 'setOutline' | 'setFaceOutline' | 'setCameraEnabled' | 'screenPoint'
 >
 
 /**
@@ -212,6 +228,7 @@ export function attachEditing(
           press: found.side.point,
           height: found.side.height,
           name: shape.name?.trim() || 'shape',
+          face: faceCorners(edge, shape.elevation, shape.elevation + shape.height),
         }
       }
     }
@@ -340,6 +357,7 @@ export function attachEditing(
             ? placementOffFace(under.side.edge, under.side.press, under.side.press, preset, gridSize, free, false)
             : placementBetween(under.point, under.point, preset, gridSize, free).placement
         level.setOutline(under && hint ? markOf(hint, under.height, false) : null)
+        level.setFaceOutline(under?.side?.face ?? null)
         aim(
           under
             ? {
@@ -353,6 +371,7 @@ export function attachEditing(
       } else {
         // The Select tool: an outline round the shape a click would pick.
         level.setOutline(null)
+        level.setFaceOutline(null)
         aim(null)
         level.setHover(state.tool === 'select' ? (level.hitAt(ray)?.shapeId ?? null) : null)
       }
@@ -437,7 +456,10 @@ export function attachEditing(
     press = null
     const drag = was?.drag
     if (was && drag) {
-      if (drag.kind === 'place') view()?.setOutline(null)
+      if (drag.kind === 'place') {
+        view()?.setOutline(null)
+        view()?.setFaceOutline(null)
+      }
       else if (was.started) store().endGesture()
       view()?.setCameraEnabled(true)
       setReadout(null)
@@ -479,6 +501,7 @@ export function attachEditing(
     view()?.setHover(null)
     if (!press?.drag) {
       view()?.setOutline(null)
+      view()?.setFaceOutline(null)
       aim(null)
     }
   }

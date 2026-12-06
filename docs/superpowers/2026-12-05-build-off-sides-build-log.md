@@ -24,3 +24,10 @@ Final: minor (deferred): the length is snapped from the raw drag, not from the s
 Final: minor (deferred): the drag readout says length x depth while the panel and 2D label may say depth x length for a shape turned a quarter.
 Final: minor (deferred): sides.ts has its own copy of distanceToSegment; markOf's rotation branch is unnecessary.
 Final: minor (deferred): no editing test pins the drag outline equalling the placed shape, or a room's inner wall.
+
+## Addition, 2026-12-06: the face being built off is outlined
+
+Spec: `docs/superpowers/specs/2026-12-05-side-face-highlight-design.md`, a short design the user approved. Built straight from it on this branch, without a separate plan (a small change).
+- editing.test.ts "hovering a side face outlines the whole face", "the face stays outlined while dragging off it, and goes on release", "no face is outlined over a top, with Shift, or when the pointer leaves" RED→GREEN; suite 577/577; lint and build clean.
+- Browser, in a separate pane tab with storage writes stubbed (the user's stored layout stayed 4340 characters): hovering the long side of a 600 x 100 x 300 wall turned 30 degrees outlined that whole face in the accent colour, edge to edge and bottom to top, beside the pale floor outline; seen. The outline during a drag and its clearing on release were not looked at on screen (covered by the tests).
+- No independent review was run for this addition: it is one drawn line and its wiring, pinned by the three tests above.
