@@ -5,7 +5,7 @@ import { Rect, Transformer } from 'react-konva'
 import { useAltKey } from '../hooks/useAltKey'
 import { useOnCancel } from '../hooks/useOnCancel'
 import { formatCm } from '../model/format'
-import { bakeScale, bounds, isAxisAlignedRect, toWorld } from '../model/geometry'
+import { bakeScale, bounds, toWorld } from '../model/geometry'
 import { activeShapes } from '../model/grids'
 import { labelOf, locksFor, shapeCaption } from '../model/labels'
 import { boxSelects, isRoom, roomAt } from '../model/room'
@@ -18,6 +18,8 @@ import { DimensionLabel } from './DimensionLabel'
 import { isToolPress, pointerWorld } from './toolProps'
 import type { ToolProps } from './toolProps'
 
+// Every shape gets the same eight handles: a side handle stretches the outline along one axis,
+// whatever its outline is, as typing a width or depth does.
 const ALL_ANCHORS = [
   'top-left',
   'top-center',
@@ -28,7 +30,6 @@ const ALL_ANCHORS = [
   'bottom-left',
   'middle-left',
 ]
-const CORNER_ANCHORS = ['top-left', 'top-right', 'bottom-right', 'bottom-left']
 const ROTATION_SNAPS = Array.from({ length: 360 / ROTATION_STEP }, (_, i) => i * ROTATION_STEP)
 const NO_LABELS: LabelDef[] = []
 /** A marquee smaller than this many pixels counts as a plain click. */
@@ -69,7 +70,6 @@ export function SelectTool({ stageRef, scale, spaceHeld }: ToolProps) {
   const [live, setLive] = useState<LiveLabel | null>(null)
 
   const single = selection.length === 1 ? shapes.find((sh) => sh.id === selection[0]) : undefined
-  const rectLike = single ? isAxisAlignedRect(single.footprint) : false
   // A label that fixes the outline, width or depth takes the resize handles away.
   const locks = locksFor(single ? labelOf(single, labels) : undefined)
   const sizeLocked = locks.outline || locks.width || locks.depth
@@ -345,7 +345,7 @@ export function SelectTool({ stageRef, scale, spaceHeld }: ToolProps) {
         ref={trRef}
         rotateEnabled
         resizeEnabled={selection.length === 1 && !sizeLocked}
-        enabledAnchors={rectLike ? ALL_ANCHORS : CORNER_ANCHORS}
+        enabledAnchors={ALL_ANCHORS}
         rotationSnaps={altHeld ? [] : ROTATION_SNAPS}
         rotationSnapTolerance={ROTATION_STEP / 2 + 0.5}
         keepRatio={false}
