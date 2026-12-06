@@ -3,7 +3,7 @@ import { expect, test } from 'vitest'
 import { solidsFor } from '../model/solids'
 import type { Shape, Vec2 } from '../model/types'
 import { geometryFor } from './geometry'
-import { pickHit, pickShape } from './picking'
+import { pickHit, pickHits, pickShape } from './picking'
 import type { Ray } from './rays'
 
 const rect = (w: number, h: number): Vec2[] => [
@@ -89,4 +89,16 @@ test('a pick also says where on the shape the ray landed', () => {
   expect(hit!.point[1]).toBeCloseTo(150, 6)
   expect(hit!.point[2]).toBeCloseTo(-10, 6)
   expect(pickHit(down, [])).toBeNull()
+})
+
+test('pickHits reports every hit nearest first, with the solid kind and whether the face looks up', () => {
+  const meshes = meshesFor(shape({ height: 100 }))
+  for (const m of meshes) m.userData.kind = 'block'
+  const down: Ray = { origin: [0, 500, 0], direction: [0, -1, 0] }
+  const hits = pickHits(down, meshes)
+  expect(hits[0]).toMatchObject({ shapeId: 's', kind: 'block', facingUp: true })
+  expect(hits[0].height).toBeCloseTo(100)
+  expect(hits[0].distance).toBeCloseTo(400)
+  const side: Ray = { origin: [500, 50, 0], direction: [-1, 0, 0] }
+  expect(pickHits(side, meshes)[0].facingUp).toBe(false)
 })

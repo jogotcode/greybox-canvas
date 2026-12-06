@@ -42,7 +42,9 @@ export function Canvas() {
   // On a relative grid, the shape being built on is picked out among the dimmed ones.
   const supportId = activeGrid(doc).on
   // The shape a press of the Shape tool or the Pen would build on is picked out the same way.
-  const aimedId = useLayoutStore((s) => s.placeAim?.targetId ?? null)
+  const aimedId = useLayoutStore((s) =>
+    s.tool === 'shape' || s.tool === 'pen' ? (s.placeAim?.targetId ?? null) : null,
+  )
   const selection = useLayoutStore((s) => s.selection)
   const setCursorWorld = useLayoutStore((s) => s.setCursorWorld)
   const openShapeMenu = useLayoutStore((s) => s.openShapeMenu)

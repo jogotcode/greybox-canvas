@@ -8,7 +8,9 @@ export function StatusBar() {
   const message = useLayoutStore((s) => s.message)
   const count = useLayoutStore((s) => s.doc.shapes.length)
   const grid = useLayoutStore((s) => activeGrid(s.doc))
-  const aim = useLayoutStore((s) => s.placeAim)
+  // Only the tools that place say where they would place; an aim left over from a tool just
+  // put down is not shown.
+  const aim = useLayoutStore((s) => (s.tool === 'shape' || s.tool === 'pen' ? s.placeAim : null))
 
   return (
     <footer className="status-bar">

@@ -2,6 +2,8 @@ import * as THREE from 'three'
 import { beforeEach, expect, test } from 'vitest'
 import { solidsFor } from '../model/solids'
 import { presetById } from '../model/presets'
+import { bounds } from '../model/geometry'
+import { activeGrid, gridOn } from '../model/grids'
 import { emptyDocument } from '../model/types'
 import type { Shape, Vec2 } from '../model/types'
 import { makeShape, useLayoutStore } from '../state/layoutStore'
@@ -9,7 +11,7 @@ import { attachEditing } from './editing'
 import type { EditingView, Readout } from './editing'
 import { geometryFor } from './geometry'
 import type { ToolMark } from './LevelView'
-import { pickHit } from './picking'
+import { pickHit, pickHits } from './picking'
 import type { Ray } from './rays'
 
 const store = () => useLayoutStore.getState()
@@ -111,6 +113,17 @@ function makeView(cameraAt: [number, number, number], lookAt: [number, number, n
       )
       return pickHit(ray, meshes)
     },
+    hitsAt(ray) {
+      const meshes = store().doc.shapes.flatMap((sh) =>
+        solidsFor(sh).map((solid) => {
+          const mesh = new THREE.Mesh(geometryFor(solid))
+          mesh.userData.shapeId = sh.id
+          mesh.userData.kind = solid.kind
+          return mesh
+        }),
+      )
+      return pickHits(ray, meshes)
+    },
     arrowAt: () => log.onArrow,
     setHover() {},
     setOutline(mark) {
@@ -173,6 +186,8 @@ beforeEach(() => {
   detach?.()
   detach = null
   store().setSpaceHeld(false)
+  store().setLockToGrid(false)
+  store().setPlaceAim(null)
 })
 
 // --- A click is not a drag ---
@@ -596,4 +611,73 @@ test('with the Pen a click in 3D places nothing', () => {
   rig.el.fire('pointerdown', { clientX: x, clientY: y, buttons: 1 })
   rig.el.fire('pointerup', { clientX: x, clientY: y })
   expect(added()).toHaveLength(0)
+})
+
+// --- Placing on top of shapes ---
+
+test('placing over the top of a block puts the new shape on its top and switches to it', () => {
+  const rig = setup([50, 50])
+  const at = placing(rig)
+  const [x, y] = at(50, 50, 100)
+  rig.el.fire('pointerdown', { clientX: x, clientY: y, buttons: 1 })
+  rig.el.fire('pointerup', { clientX: x, clientY: y })
+  const placed = added()[0]
+  expect(placed.elevation).toBe(100)
+  expect(placed.grid).toBe(gridOn(store().doc, rig.id)!.id)
+  expect(activeGrid(store().doc).id).toBe(placed.grid)
+})
+
+test('with Shift held a press over a block places on the grid being worked on', () => {
+  const rig = setup([50, 50])
+  const at = placing(rig)
+  const [x, y] = at(50, 50, 100)
+  rig.el.fire('pointerdown', { clientX: x, clientY: y, buttons: 1, shiftKey: true })
+  rig.el.fire('pointerup', { clientX: x, clientY: y, shiftKey: true })
+  expect(added()[0].elevation).toBe(0)
+  expect(gridOn(store().doc, rig.id)).toBeUndefined()
+})
+
+test("a press on a block's side places on the open floor", () => {
+  const rig = setup([50, 50])
+  const at = placing(rig)
+  const [x, y] = at(50, 100, 50) // the middle of the face toward the camera
+  rig.el.fire('pointerdown', { clientX: x, clientY: y, buttons: 1 })
+  rig.el.fire('pointerup', { clientX: x, clientY: y })
+  expect(added()[0].elevation).toBe(0)
+})
+
+test('locked to grid, a press over a block places on the grid being worked on, and Shift places on its top', () => {
+  const rig = setup([50, 50])
+  const at = placing(rig)
+  store().setLockToGrid(true)
+  const [x, y] = at(50, 50, 100)
+  rig.el.fire('pointerdown', { clientX: x, clientY: y, buttons: 1 })
+  rig.el.fire('pointerup', { clientX: x, clientY: y })
+  expect(added()[0].elevation).toBe(0)
+  rig.el.fire('pointerdown', { clientX: x, clientY: y, buttons: 1, shiftKey: true })
+  rig.el.fire('pointerup', { clientX: x, clientY: y, shiftKey: true })
+  expect(added()[1].elevation).toBe(100)
+})
+
+test('the hint lies on the top under the pointer and says where it places', () => {
+  const rig = setup([50, 50])
+  const at = placing(rig)
+  const [x, y] = at(50, 50, 100)
+  rig.el.fire('pointermove', { clientX: x, clientY: y, buttons: 0 })
+  expect(rig.log.marks.at(-1)?.height).toBe(100)
+  expect(store().placeAim?.text).toMatch(/^Places on Top of/)
+  rig.el.fire('pointerleave', {})
+  expect(store().placeAim).toBeNull()
+})
+
+test('a draw started on a top stays on that top', () => {
+  const rig = setup([50, 50])
+  const at = placing(rig)
+  const [x0, y0] = at(50, 50, 100)
+  const [x1, y1] = at(350, 250, 100)
+  rig.el.fire('pointerdown', { clientX: x0, clientY: y0, buttons: 1 })
+  rig.el.fire('pointermove', { clientX: x1, clientY: y1, buttons: 1 })
+  rig.el.fire('pointerup', { clientX: x1, clientY: y1 })
+  expect(added()[0].elevation).toBe(100)
+  expect(bounds(added()[0].footprint).width).toBe(300)
 })

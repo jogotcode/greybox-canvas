@@ -7,7 +7,8 @@ import { floorHeight, frameFor } from './framing'
 import { geometryFor } from './geometry'
 import { createGridMaterial } from './gridMaterial'
 import { MeshCache } from './meshCache'
-import { pickHit } from './picking'
+import type { RayHit } from '../model/surfaces'
+import { pickHit, pickHits } from './picking'
 import type { Pick } from './picking'
 import type { Ray } from './rays'
 
@@ -262,6 +263,14 @@ export class LevelView {
     )
   }
 
+  /** Every place a ray meets a drawn solid, nearest first. */
+  hitsAt(ray: Ray): RayHit[] {
+    return pickHits(
+      ray,
+      this.current.flatMap((built) => built.group.children),
+    )
+  }
+
   /** Whether a ray lands on the lift arrow. */
   arrowAt(ray: Ray): boolean {
     if (!this.arrow.visible) return false
@@ -344,6 +353,8 @@ export class LevelView {
       const mesh = new THREE.Mesh(geometryFor(solid), this.materialFor(solid.color))
       // Picking reads this to say which shape a ray landed on.
       mesh.userData.shapeId = shape.id
+      // And this, whether it was a top, a wall, a floor or a ceiling.
+      mesh.userData.kind = solid.kind
       if (solid.kind === 'ceiling') ceilings.push(mesh)
       group.add(mesh)
     }

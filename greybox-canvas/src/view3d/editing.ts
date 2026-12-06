@@ -1,6 +1,8 @@
 import { dimensionText } from '../model/format'
 import { bounds, toWorld } from '../model/geometry'
 import { activeGrid } from '../model/grids'
+import { lockedFor, openFloor, surfaceAlongRay, surfaceHeight, surfaceText } from '../model/surfaces'
+import type { Surface } from '../model/surfaces'
 import { liftDelta, liftReadout, moveDelta, movedPosition } from '../model/move'
 import { placementBetween, placementOutline } from '../model/placement'
 import type { Placement } from '../model/placement'
@@ -10,7 +12,7 @@ import type { Shape, Vec2 } from '../model/types'
 import { makeShape, useLayoutStore } from '../state/layoutStore'
 import type { LevelView, ToolMark } from './LevelView'
 import { heightOnAxis, hitLevelPlane, isClick, pressAction } from './rays'
-import type { PressAction } from './rays'
+import type { PressAction, Ray } from './rays'
 
 /** A small label shown by the lift arrow while it is dragged, in canvas pixels. */
 export interface Readout {
@@ -64,6 +66,8 @@ interface LiftDrag {
  */
 interface PlaceDrag {
   kind: 'place'
+  /** What the shape will stand on, decided at the press. */
+  surface: Surface | null
   planeHeight: number
   /** Null when the press was where the pointer's ray does not meet the plane. */
   start: Vec2 | null
@@ -97,7 +101,7 @@ const tidy = (value: number) => Math.round(value * 1000) / 1000 + 0
 /** The parts of the 3D view that editing needs. */
 export type EditingView = Pick<
   LevelView,
-  'rayAt' | 'hitAt' | 'arrowAt' | 'setHover' | 'setOutline' | 'setCameraEnabled' | 'screenPoint'
+  'rayAt' | 'hitAt' | 'hitsAt' | 'arrowAt' | 'setHover' | 'setOutline' | 'setCameraEnabled' | 'screenPoint'
 >
 
 /**
@@ -130,6 +134,59 @@ export function attachEditing(
   const selectedShapes = (): Shape[] => {
     const { doc, selection } = store()
     return doc.shapes.filter((sh) => selection.includes(sh.id))
+  }
+
+  /**
+   * What a press of the Shape tool at a ray stands on, and where on it. Lock to grid, or Shift
+   * while unlocked, means the grid being worked on. Otherwise the nearest top above the open
+   * floor along the ray, or the open floor. Null where the ray reaches nowhere sensible.
+   */
+  const surfaceUnder = (
+    level: EditingView,
+    ray: Ray,
+    shift: boolean,
+  ): { surface: Surface; height: number; point: Vec2 } | null => {
+    const { doc, lockToGrid } = store()
+    if (lockedFor(lockToGrid, shift)) {
+      const grid = activeGrid(doc)
+      const point = hitLevelPlane(ray, grid.height)
+      return point ? { surface: { kind: 'floor', gridId: grid.id }, height: grid.height, point } : null
+    }
+    const floor = openFloor(doc)
+    const onFloor = hitLevelPlane(ray, floor.height)
+    const floorDistance = onFloor
+      ? Math.hypot(
+          onFloor[0] - ray.origin[0],
+          floor.height - ray.origin[1],
+          onFloor[1] - ray.origin[2],
+        )
+      : null
+    const found = surfaceAlongRay(
+      level.hitsAt(ray),
+      { gridId: floor.id, height: floor.height },
+      floorDistance,
+    )
+    if (!found) return null
+    const height = surfaceHeight(doc, found.surface)
+    // Where the ray meets the surface's plane; for a ray too flat to trust there, the point the
+    // ray met the surface at.
+    const point = hitLevelPlane(ray, height) ?? [
+      ray.origin[0] + ray.direction[0] * found.distance,
+      ray.origin[2] + ray.direction[2] * found.distance,
+    ]
+    return { surface: found.surface, height, point }
+  }
+
+  /** Whether this view set the store's placeAim, so it only ever clears its own. */
+  let aiming = false
+  const aim = (next: { targetId: string | null; text: string } | null) => {
+    if (next) {
+      aiming = true
+      store().setPlaceAim(next)
+    } else if (aiming) {
+      aiming = false
+      store().setPlaceAim(null)
+    }
   }
 
   const onDown = (e: PointerEvent) => {
@@ -172,11 +229,12 @@ export function attachEditing(
     if (action === 'place') {
       // The press is held even where there is no floor under it, so that with the Shape tool
       // a left-drag never turns the camera, wherever it starts.
-      const planeHeight = activeGrid(state.doc).height
-      const start = hitLevelPlane(ray, planeHeight)
+      const under = surfaceUnder(level, ray, e.shiftKey)
+      const start = under?.point ?? null
       drag = {
         kind: 'place',
-        planeHeight,
+        surface: under?.surface ?? null,
+        planeHeight: under?.height ?? activeGrid(state.doc).height,
         start,
         last: start,
         startFree: e.altKey,
@@ -228,20 +286,32 @@ export function attachEditing(
       const state = store()
       const ray = level.rayAt(e.clientX, e.clientY)
       if (state.tool === 'shape' && !state.spaceHeld) {
-        // The Shape tool: the outline of what a click would place, on the grid worked on.
+        // The Shape tool: the outline of what a click would place, on what it would stand on.
         level.setHover(null)
-        const planeHeight = activeGrid(state.doc).height
-        const at = hitLevelPlane(ray, planeHeight)
+        const under = surfaceUnder(level, ray, e.shiftKey)
         const preset = presetById(state.activePreset)
         const free = { start: false, end: false }
         level.setOutline(
-          at
-            ? markOf(placementBetween(at, at, preset, state.doc.gridSize, free).placement, planeHeight, false)
+          under
+            ? markOf(
+                placementBetween(under.point, under.point, preset, state.doc.gridSize, free).placement,
+                under.height,
+                false,
+              )
+            : null,
+        )
+        aim(
+          under
+            ? {
+                targetId: under.surface.kind === 'top' ? under.surface.shapeId : null,
+                text: surfaceText(state.doc, under.surface),
+              }
             : null,
         )
       } else {
         // The Select tool: an outline round the shape a click would pick.
         level.setOutline(null)
+        aim(null)
         level.setHover(state.tool === 'select' ? (level.hitAt(ray)?.shapeId ?? null) : null)
       }
       return
@@ -330,8 +400,8 @@ export function attachEditing(
       setReadout(null)
       if (el.hasPointerCapture(was.pointerId)) el.releasePointerCapture(was.pointerId)
       const placement = drag.kind === 'place' && place ? placementOf(drag, was.started) : null
-      if (placement && drag.kind === 'place') {
-        store().addShape(makeShape({ ...placement, name: drag.preset.label }))
+      if (placement && drag.kind === 'place' && drag.surface) {
+        store().placeOn(makeShape({ ...placement, name: drag.preset.label }), drag.surface)
       }
     }
     return was
@@ -360,7 +430,10 @@ export function attachEditing(
 
   const onLeave = () => {
     view()?.setHover(null)
-    if (!press?.drag) view()?.setOutline(null)
+    if (!press?.drag) {
+      view()?.setOutline(null)
+      aim(null)
+    }
   }
 
   // The window the canvas is in, which for a popped-out view is not the main one.
@@ -382,5 +455,6 @@ export function attachEditing(
     win?.removeEventListener('blur', onBlur)
     // If the view goes away mid-drag, close the gesture so the store is not left waiting.
     release()
+    aim(null)
   }
 }

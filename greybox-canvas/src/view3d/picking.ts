@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import type { SolidKind } from '../model/solids'
+import type { RayHit } from '../model/surfaces'
 import type { Ray } from './rays'
 
 const raycaster = new THREE.Raycaster()
@@ -31,4 +33,33 @@ export function pickHit(ray: Ray, meshes: THREE.Object3D[]): Pick | null {
 /** The shape a ray meets first, or null. */
 export function pickShape(ray: Ray, meshes: THREE.Object3D[]): string | null {
   return pickHit(ray, meshes)?.shapeId ?? null
+}
+
+/** A face looks up when its normal is nearer straight up than 45 degrees. */
+const UP = Math.SQRT1_2
+
+/**
+ * Every place a ray meets a drawn solid, nearest first: which shape, which kind of solid, whether
+ * the face met looks up, how far along the ray and at what height. The 3D Shape tool reads it to
+ * tell a top it could build on from a side or a room's floor.
+ */
+export function pickHits(ray: Ray, meshes: THREE.Object3D[]): RayHit[] {
+  const drawn = meshes.filter((mesh) => mesh.visible)
+  if (drawn.length === 0) return []
+  raycaster.set(new THREE.Vector3(...ray.origin), new THREE.Vector3(...ray.direction))
+  const normal = new THREE.Vector3()
+  const hits: RayHit[] = []
+  for (const hit of raycaster.intersectObjects(drawn, false)) {
+    const id: unknown = hit.object.userData.shapeId
+    if (typeof id !== 'string' || !hit.face) continue
+    normal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld)
+    hits.push({
+      shapeId: id,
+      kind: (hit.object.userData.kind as SolidKind | undefined) ?? 'block',
+      facingUp: normal.y > UP,
+      distance: hit.distance,
+      height: hit.point.y,
+    })
+  }
+  return hits
 }
