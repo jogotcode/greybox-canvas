@@ -27,6 +27,7 @@ static build in `dist/`.
 | A | Edit Points tool: drag a point, click an edge to add a point, Delete removes the selected point. |
 | L | Opens the Labels pop-out for the selected shapes. |
 | G | Opens the Grids pop-out. |
+| Z | Opens the Zones pop-out. |
 | Page Up, Page Down | Switch to the grid above or below. |
 | T | Build on top of the one selected shape. |
 | 3 | Opens and closes the 3D view. |
@@ -189,6 +190,29 @@ wall's outside or inside) and the new shape is drawn against that side:
 - Its rotation in the panel is kept between -45 and 45 degrees; against a wall at 120 degrees it
   reads 30. The shape in the level is the same either way.
 
+## Zones
+
+A zone is a set of shapes for one area of the level: a hallway, a boss arena. Zones are for
+working on one area at a time, and each is meant to become a World Partition **Data Layer** in
+Unreal, so the same areas can be loaded and unloaded there.
+
+- Every shape is in one zone. **World** is built in and holds everything you have not put
+  elsewhere; in Unreal it is the level itself.
+- Press **Z**, or the **Zone** button in the toolbar, to open the Zones pop-out. Make a zone
+  there; it becomes the **active zone**, and every new shape goes into it, however it is made. A
+  duplicate stays in the zone of the shape it copied.
+- Click a zone's name to make it active. The toolbar and the status bar show the active zone.
+- The eye beside a zone **hides** it: its shapes vanish from the 2D canvas and the 3D view and
+  cannot be clicked, selected, moved, deleted or built on until it is shown again. World can be
+  hidden too, so one area can be worked on alone. The active zone cannot be hidden; make another
+  zone active first. Hiding is not an undo step, and it is saved with the layout.
+- A shape's **Zone** dropdown, in the properties panel, moves it to another zone. With several
+  shapes selected it moves them all.
+- Rename and delete zones from the pop-out. Deleting a zone moves its shapes to World; it never
+  deletes a shape.
+- Two things still reach hidden shapes: deleting a grid deletes every shape on it, hidden ones
+  too, and says how many were hidden; editing a label changes every shape wearing it.
+
 ## 3D view
 
 The **3D** button in the toolbar, or the 3 key, shows the level in 3D. With the Select tool you
@@ -270,7 +294,7 @@ new one if you want to keep it.
 ```json
 {
   "format": "greybox-layout",
-  "version": 4,
+  "version": 5,
   "units": "cm",
   "gridSize": 100,
   "grids": [
@@ -278,6 +302,11 @@ new one if you want to keep it.
     { "id": "g_t0p5c2a8e1rw", "name": "Top of north wall", "height": 500, "on": "s_01hx3k9q2mzt" }
   ],
   "activeGrid": "g_4k2m9x0p7qzt",
+  "zones": [
+    { "id": "z_4k2m9x0p7qzt", "name": "Hallway" }
+  ],
+  "activeZone": "z_4k2m9x0p7qzt",
+  "hiddenZones": ["world"],
   "labels": [
     { "id": "l_8k2m4x0p9qzt", "name": "tall wall", "height": 500 },
     { "id": "l_p0q7r3s1u5vw", "name": "pillar", "footprint": [[-50, -50], [50, -50], [50, 50], [-50, 50]], "height": 400 }
@@ -341,7 +370,19 @@ new one if you want to keep it.
 - On import, a grid's `on` must name a shape in the file, a shape may have only one grid on it,
   and no shape may stand on its own top. A top grid whose `height` is not its shape's top is
   set to it; shapes are not moved.
-- Version 1, 2 and 3 files still load. Files from before grids have every shape on Ground.
+- `zones` lists the zones other than World, each with an `id` and a `name`, and is left out
+  when there are none. A shape's `zone` is the id of its zone, left out for a shape in World.
+  `activeZone` is the zone new shapes went into, left out for World. `hiddenZones` lists the
+  ids of hidden zones, `"world"` among them when World is hidden, and is left out when none
+  are; it is how the editor was left and a reader may ignore it.
+- **For Unreal:** each zone is meant to become one World Partition data layer named after the
+  zone, holding the shapes whose `zone` is its id. Shapes in World go in the level with no data
+  layer. A reader that ignores zones still builds the whole level.
+- On import, zone ids must be unique and not `"world"`, names unique and not "World", and a
+  shape's `zone` and `activeZone` must name a zone in the file. Hidden ids that name no zone
+  are dropped, and the active zone is never hidden.
+- Version 1 to 4 files still load. Files from before grids have every shape on Ground, and files
+  from before zones have every shape in World.
 - Fields the editor does not recognise are kept when a file is imported and exported again.
 - On import, a shape that disagrees with the label it wears is brought into line with the label.
   A label with no name, a repeated name or id, a measurement under 1 cm, a shape whose `label` is
